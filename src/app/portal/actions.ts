@@ -1,28 +1,19 @@
 'use server'
 
-import { createHash } from 'node:crypto'
 import { cookies } from 'next/headers'
 import { redirect } from 'next/navigation'
 import type { Client, Ticket } from '@/types/content'
 import { sbSelectWhere, sbInsert, supabaseConfigured } from '@/lib/supabase'
-
-const COOKIE = 'mb_client'
-const secret = () => process.env.SUPABASE_SERVICE_ROLE_KEY ?? 'mbjare-portal'
+import { CLIENT_COOKIE, clientCookieValue, clientIdFromCookie, sessionCookie } from '@/lib/sessions'
 
 interface ClientRow extends Client {
   password: string
 }
 
-function sign(id: string): string {
-  return createHash('sha256').update(`${id}:${secret()}`).digest('hex').slice(0, 32)
-}
-
 export async function getClient(): Promise<Client | null> {
   const store = await cookies()
-  const raw = store.get(COOKIE)?.value
-  if (!raw) return null
-  const [id, sig] = raw.split('.')
-  if (!id || sig !== sign(id)) return null
+  const id = clientIdFromCookie(store.get(CLIENT_COOKIE)?.value)
+  if (!id) return null
   const rows = await sbSelectWhere<ClientRow>('mbjare_clients', 'id', id, 'sort.asc')
   const c = rows?.[0]
   if (!c || !c.active) return null
@@ -43,19 +34,13 @@ export async function clientLogin(
   if (!c || c.password !== password || !c.active) return { error: 'Galat email ya password.' }
 
   const store = await cookies()
-  store.set(COOKIE, `${c.id}.${sign(c.id)}`, {
-    httpOnly: true,
-    sameSite: 'lax',
-    secure: process.env.NODE_ENV === 'production',
-    path: '/',
-    maxAge: 60 * 60 * 24 * 30,
-  })
+  store.set(CLIENT_COOKIE, clientCookieValue(c.id), sessionCookie)
   redirect('/portal')
 }
 
 export async function clientLogout() {
   const store = await cookies()
-  store.delete(COOKIE)
+  store.delete(CLIENT_COOKIE)
   redirect('/portal')
 }
 

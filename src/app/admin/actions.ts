@@ -1,6 +1,5 @@
 'use server'
 
-import { createHash } from 'node:crypto'
 import { cookies } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { revalidateTag } from 'next/cache'
@@ -8,19 +7,11 @@ import { sbUpsert, sbDelete, sbUploadImage, sbSelectAdmin, sbInsertMany } from '
 import { tableWhitelist } from '@/lib/adminSchema'
 import { missingDefaults, seedTables } from '@/lib/contentSeed'
 
-const COOKIE = 'mb_admin'
-
-function token(): string | null {
-  const pw = process.env.ADMIN_PASSWORD
-  if (!pw) return null
-  return createHash('sha256').update(`mbjare-admin:${pw}`).digest('hex')
-}
+import { ADMIN_COOKIE, adminPasswordToken, isValidAdminCookie, sessionCookie } from '@/lib/sessions'
 
 export async function isAdmin(): Promise<boolean> {
-  const t = token()
-  if (!t) return false
   const store = await cookies()
-  return store.get(COOKIE)?.value === t
+  return isValidAdminCookie(store.get(ADMIN_COOKIE)?.value)
 }
 
 export async function login(_prev: { error: string } | undefined, formData: FormData) {
@@ -28,19 +19,13 @@ export async function login(_prev: { error: string } | undefined, formData: Form
   if (!pw) return { error: 'ADMIN_PASSWORD env variable set nahi hai.' }
   if (formData.get('password') !== pw) return { error: 'Galat password.' }
   const store = await cookies()
-  store.set(COOKIE, token()!, {
-    httpOnly: true,
-    sameSite: 'lax',
-    secure: process.env.NODE_ENV === 'production',
-    path: '/',
-    maxAge: 60 * 60 * 24 * 30,
-  })
+  store.set(ADMIN_COOKIE, adminPasswordToken()!, sessionCookie)
   redirect('/admin')
 }
 
 export async function logout() {
   const store = await cookies()
-  store.delete(COOKIE)
+  store.delete(ADMIN_COOKIE)
   redirect('/admin')
 }
 

@@ -6,6 +6,7 @@ import { getClient, getMyTickets } from '@/app/portal/actions'
 import { getServices } from '@/lib/content'
 import { supabaseConfigured } from '@/lib/supabase'
 import ClientLogin from '@/components/portal/ClientLogin'
+import { googleError } from '@/components/auth/GoogleButton'
 import PortalApp from '@/components/portal/PortalApp'
 
 export const metadata: Metadata = {
@@ -16,7 +17,12 @@ export const metadata: Metadata = {
 
 export const dynamic = 'force-dynamic'
 
-export default async function PortalPage() {
+export default async function PortalPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ error?: string | string[] }>
+}) {
+  const { error } = await searchParams
   const client = supabaseConfigured ? await getClient() : null
 
   // ── Logged-out: full-screen branded login ──────────────────────────
@@ -43,7 +49,7 @@ export default async function PortalPage() {
             </p>
           )}
 
-          <ClientLogin />
+          <ClientLogin googleError={googleError(error)} />
 
           <div className="mt-6 flex items-center justify-center gap-x-5 gap-y-2 flex-wrap text-[11px] text-fg/35 mono-font uppercase tracking-[0.15em]">
             <span className="inline-flex items-center gap-1.5"><span className="teal-dot w-1.5 h-1.5" /> Secure</span>

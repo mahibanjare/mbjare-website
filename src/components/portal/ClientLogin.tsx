@@ -3,13 +3,15 @@
 import { useActionState, useState } from 'react'
 import { LogIn, Eye, EyeOff } from 'lucide-react'
 import { clientLogin } from '@/app/portal/actions'
+import GoogleButton from '@/components/auth/GoogleButton'
 
-export default function ClientLogin() {
+export default function ClientLogin({ googleError }: { googleError?: string | null }) {
   const [state, action, pending] = useActionState(clientLogin, undefined)
   const [show, setShow] = useState(false)
 
   return (
     <form action={action} className="glass-card p-7 sm:p-8 w-full">
+      <GoogleButton to="portal" error={googleError} />
       <label className="block mb-4">
         <span className="mono-font text-[10px] uppercase tracking-[0.2em] text-fg/45 block mb-1.5">
           Email
@@ -18,7 +20,6 @@ export default function ClientLogin() {
           type="email"
           name="email"
           required
-          autoFocus
           placeholder="aap@example.com"
           className="w-full px-4 py-3 rounded-xl bg-bg border border-fg/15 text-fg text-sm transition-colors focus:outline-none focus:border-accent"
         />

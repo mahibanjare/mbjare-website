@@ -6,6 +6,8 @@ import { isAdmin } from '@/app/admin/actions'
 import { collections } from '@/lib/adminSchema'
 import { sbSelectAdmin, supabaseConfigured } from '@/lib/supabase'
 import LoginForm from '@/components/admin/LoginForm'
+import { googleError } from '@/components/auth/GoogleButton'
+import { adminEmails } from '@/lib/googleAuth'
 import AdminDashboard from '@/components/admin/AdminDashboard'
 import { missingDefaultLabels } from '@/lib/contentSeed'
 
@@ -16,15 +18,20 @@ export const metadata: Metadata = {
 
 export const dynamic = 'force-dynamic'
 
-export default async function AdminPage() {
+export default async function AdminPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ error?: string | string[] }>
+}) {
   const authed = await isAdmin()
+  const { error } = await searchParams
 
-  if (!process.env.ADMIN_PASSWORD) {
+  if (!process.env.ADMIN_PASSWORD && adminEmails().length === 0) {
     return (
       <AuthShell heading="Admin setup baaki hai">
         <SetupCard
           steps={[
-            '.env.local (ya Vercel) me ADMIN_PASSWORD set karo — koi strong password',
+            '.env.local (ya Vercel) me ADMIN_EMAILS (Google login) ya ADMIN_PASSWORD set karo',
             'Supabase project banao (dusri email wale account me)',
             'supabase/schema.sql ko Supabase SQL Editor me run karo',
             'NEXT_PUBLIC_SUPABASE_URL aur SUPABASE_SERVICE_ROLE_KEY bharo',
@@ -38,7 +45,7 @@ export default async function AdminPage() {
   if (!authed) {
     return (
       <AuthShell heading="Content Studio">
-        <LoginForm />
+        <LoginForm googleError={googleError(error)} />
       </AuthShell>
     )
   }

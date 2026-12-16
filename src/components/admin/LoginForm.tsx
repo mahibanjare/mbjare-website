@@ -3,13 +3,15 @@
 import { useActionState, useState } from 'react'
 import { LogIn, Eye, EyeOff } from 'lucide-react'
 import { login } from '@/app/admin/actions'
+import GoogleButton from '@/components/auth/GoogleButton'
 
-export default function LoginForm() {
+export default function LoginForm({ googleError }: { googleError?: string | null }) {
   const [state, action, pending] = useActionState(login, undefined)
   const [show, setShow] = useState(false)
 
   return (
     <form action={action} className="glass-card p-7 sm:p-8 w-full">
+      <GoogleButton to="admin" error={googleError} />
       <label className="block mb-5">
         <span className="mono-font text-[10px] uppercase tracking-[0.2em] text-fg/45 block mb-1.5">
           Admin password
@@ -19,7 +21,6 @@ export default function LoginForm() {
             type={show ? 'text' : 'password'}
             name="password"
             required
-            autoFocus
             placeholder="••••••••"
             className="w-full px-4 py-3 pr-11 rounded-xl bg-bg border border-fg/15 text-fg text-sm transition-colors focus:outline-none focus:border-accent"
           />
