@@ -7,6 +7,7 @@ import { clientLogout } from '@/app/portal/actions'
 import PortalOverview from './PortalOverview'
 import RaiseTicketForm from './RaiseTicketForm'
 import TicketTable from './TicketTable'
+import AccountCard from './AccountCard'
 
 const NAV = [
   { key: 'overview', label: 'Dashboard', icon: LayoutDashboard },
@@ -20,10 +21,12 @@ export default function PortalApp({
   client,
   tickets,
   categories,
+  botUsername,
 }: {
   client: Client
   tickets: Ticket[]
   categories: string[]
+  botUsername?: string
 }) {
   const [tab, setTab] = useState<TabKey>('overview')
   const [now, setNow] = useState<Date | null>(null)
@@ -138,6 +141,7 @@ export default function PortalApp({
         {/* Content */}
         <div className="px-5 sm:px-8 py-6 sm:py-8">
           <div key={tab} className="tab-in">
+            {tab === 'overview' && <AccountCard client={client} botUsername={botUsername} />}
             {tab === 'overview' && (
               <PortalOverview
                 tickets={tickets}

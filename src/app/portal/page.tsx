@@ -72,5 +72,12 @@ export default async function PortalPage({
   const [tickets, services] = await Promise.all([getMyTickets(), getServices()])
   const categories = ['General / Other', ...services.map((s) => s.title)]
 
-  return <PortalApp client={client} tickets={tickets} categories={categories} />
+  return (
+    <PortalApp
+      client={client}
+      tickets={tickets}
+      categories={categories}
+      botUsername={process.env.TELEGRAM_BOT_USERNAME?.replace(/^@/, '')}
+    />
+  )
 }

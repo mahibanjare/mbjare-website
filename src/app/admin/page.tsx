@@ -5,6 +5,7 @@ import { ArrowLeft } from 'lucide-react'
 import { isAdmin } from '@/app/admin/actions'
 import { collections } from '@/lib/adminSchema'
 import { sbSelectAdmin, sbSignedUrls, supabaseConfigured } from '@/lib/supabase'
+import type { TicketComment } from '@/types/content'
 import { TICKET_BUCKET, type TicketAttachment } from '@/lib/tickets'
 import LoginForm from '@/components/admin/LoginForm'
 import { googleError } from '@/components/auth/GoogleButton'
@@ -85,6 +86,20 @@ export default async function AdminPage({
   )
   for (const t of tickets) {
     t.attachments = ((t.attachments as TicketAttachment[] | null) ?? []).map((a) => ({ ...a, url: urls[a.path] }))
+  }
+
+  // Conversation per ticket, and each client's tickets at a glance
+  const comments = (await sbSelectAdmin<TicketComment>('mbjare_ticket_comments', 'created_at.asc')) ?? []
+  for (const t of tickets) t.comments = comments.filter((c) => c.ticket_id === t.id)
+  for (const c of data.mbjare_clients ?? []) {
+    const mine = tickets.filter((t) => t.client_id === c.id)
+    const open = mine.filter((t) => t.status !== 'Resolved').length
+    c.ticket_summary = mine.length
+      ? [
+          `${mine.length} ticket · ${open} pending · ${mine.length - open} resolved`,
+          ...mine.slice(0, 8).map((t) => `#${t.ticket_no} · ${t.status} · ${t.subject}`),
+        ]
+      : ['Abhi koi ticket nahi']
   }
 
   return <AdminDashboard collections={collections} data={data} missingDefaults={missingDefaultLabels(data)} />

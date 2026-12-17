@@ -1,10 +1,13 @@
 'use client'
 
 import { Fragment, useMemo, useState } from 'react'
-import { ChevronDown, Inbox, Search, Paperclip, Link2, FileText } from 'lucide-react'
+import { ChevronDown, Inbox, Search, Paperclip, Link2, FileText, MessageSquare } from 'lucide-react'
 import type { Ticket } from '@/types/content'
 import StatusBadge from './StatusBadge'
 import { formatBytes } from '@/lib/tickets'
+import { useRouter } from 'next/navigation'
+import { addClientComment } from '@/app/portal/actions'
+import TicketThread from '@/components/tickets/TicketThread'
 
 const priorityColor: Record<string, string> = {
   High: 'text-red-600',
@@ -26,6 +29,7 @@ export default function TicketTable({ tickets }: { tickets: Ticket[] }) {
   const [filter, setFilter] = useState<(typeof FILTERS)[number]>('All')
   const [query, setQuery] = useState('')
   const [open, setOpen] = useState<string | null>(null)
+  const router = useRouter()
 
   const counts = {
     All: tickets.length,
@@ -125,6 +129,11 @@ export default function TicketTable({ tickets }: { tickets: Ticket[] }) {
                           <span className="flex items-center gap-1.5">
                             <span className="truncate">{t.subject}</span>
                             {(t.attachments?.length ?? 0) > 0 && <Paperclip size={12} className="text-fg/35 shrink-0" />}
+                            {(t.comments?.length ?? 0) > 0 && (
+                              <span className="inline-flex items-center gap-0.5 text-[10px] text-accent shrink-0">
+                                <MessageSquare size={11} /> {t.comments!.length}
+                              </span>
+                            )}
                           </span>
                           {t.project && <span className="block text-[11px] text-fg/40 font-normal truncate">{t.project}</span>}
                         </td>
@@ -184,6 +193,21 @@ export default function TicketTable({ tickets }: { tickets: Ticket[] }) {
                                 ))}
                               </div>
                             )}
+                            <div className="mb-4 pt-3 border-t border-fg/[0.08]">
+                              <p className="mono-font text-[10px] uppercase tracking-[0.15em] text-fg/40 mb-2.5">
+                                Baatcheet · Mbjare team
+                              </p>
+                              <TicketThread
+                                me="client"
+                                comments={t.comments ?? []}
+                                hint="Team ko turant alert jata hai. Jawab yahin aur email par milega."
+                                onSend={async (body) => {
+                                  const res = await addClientComment(t.id, body)
+                                  if (!('error' in res)) router.refresh()
+                                  return res
+                                }}
+                              />
+                            </div>
                             {t.status === 'Resolved' && t.resolution && (
                               <div className="p-3 rounded-xl bg-green-500/[0.06] border border-green-500/20">
                                 <p className="text-fg/70 text-sm leading-relaxed">

@@ -41,6 +41,22 @@ export interface Client {
   company: string
   email: string
   active: boolean
+  phone?: string | null
+  telegram_chat_id?: string | null
+  /** ₹ payment still due from this client (0 = nothing due) */
+  due_amount?: number | null
+  due_date?: string | null
+  due_note?: string | null
+}
+
+/** One message on a ticket — from the client or the Mbjare team. */
+export interface TicketComment {
+  id: string
+  ticket_id: string
+  author: 'client' | 'admin'
+  author_name: string
+  body: string
+  created_at: string
 }
 
 export interface Ticket {
@@ -56,6 +72,8 @@ export interface Ticket {
   project: string
   links: string[]
   attachments: TicketAttachment[]
+  /** Conversation, oldest first (loaded with the ticket) */
+  comments?: TicketComment[]
   priority: 'Low' | 'Medium' | 'High'
   description: string
   status: 'Open' | 'In Progress' | 'Resolved'

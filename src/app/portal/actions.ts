@@ -2,9 +2,12 @@
 
 import { cookies } from 'next/headers'
 import { redirect } from 'next/navigation'
-import type { Client, Ticket } from '@/types/content'
+import { after } from 'next/server'
+import { revalidatePath } from 'next/cache'
+import type { Client, Ticket, TicketComment } from '@/types/content'
 import { randomBytes } from 'node:crypto'
-import { sbSelectWhere, sbInsert, sbCreateUploadUrl, sbSignedUrls, supabaseConfigured } from '@/lib/supabase'
+import { sbSelectWhere, sbSelectIn, sbInsert, sbCreateUploadUrl, sbSignedUrls, supabaseConfigured } from '@/lib/supabase'
+import { notifyNewTicket, notifyClientComment } from '@/lib/notify'
 import {
   TICKET_BUCKET, MAX_FILES, MAX_FILE_BYTES, MAX_LINKS, REQUEST_TYPES, type TicketAttachment,
 } from '@/lib/tickets'
@@ -21,7 +24,18 @@ export async function getClient(): Promise<Client | null> {
   const rows = await sbSelectWhere<ClientRow>('mbjare_clients', 'id', id, 'sort.asc')
   const c = rows?.[0]
   if (!c || !c.active) return null
-  return { id: c.id, name: c.name, company: c.company, email: c.email, active: c.active }
+  return {
+    id: c.id,
+    name: c.name,
+    company: c.company,
+    email: c.email,
+    active: c.active,
+    phone: c.phone ?? '',
+    telegram_chat_id: c.telegram_chat_id ?? '',
+    due_amount: Number(c.due_amount) || 0,
+    due_date: c.due_date ?? '',
+    due_note: c.due_note ?? '',
+  }
 }
 
 export async function clientLogin(
@@ -52,7 +66,35 @@ export async function getMyTickets(): Promise<Ticket[]> {
   const client = await getClient()
   if (!client) return []
   const tickets = (await sbSelectWhere<Ticket>('mbjare_tickets', 'client_id', client.id)) ?? []
-  return withSignedAttachments(tickets)
+  const comments = await sbSelectIn<TicketComment>('mbjare_ticket_comments', 'ticket_id', tickets.map((t) => t.id))
+  const signed = await withSignedAttachments(tickets)
+  return signed.map((t) => ({ ...t, comments: comments.filter((c) => c.ticket_id === t.id) }))
+}
+
+/** Client writes on one of their own tickets; the team gets a Telegram alert. */
+export async function addClientComment(
+  ticketId: string,
+  body: string,
+): Promise<{ error: string } | { comment: TicketComment }> {
+  const client = await getClient()
+  if (!client) return { error: 'Session expire ho gaya — dobara login karein.' }
+  const text = body.trim().slice(0, 4000)
+  if (!text) return { error: 'Message khali hai.' }
+
+  const ticket = (await sbSelectWhere<Ticket>('mbjare_tickets', 'id', ticketId))?.[0]
+  if (!ticket || ticket.client_id !== client.id) return { error: 'Ticket nahi mila.' }
+
+  const res = await sbInsert<TicketComment>('mbjare_ticket_comments', {
+    ticket_id: ticket.id,
+    author: 'client',
+    author_name: client.name,
+    body: text,
+  })
+  if ('error' in res) return { error: 'Message save nahi hua — thodi der baad try karein.' }
+
+  after(() => notifyClientComment(ticket, text))
+  revalidatePath('/portal')
+  return { comment: res.data }
 }
 
 /** Attach short-lived download links to every ticket attachment (private bucket). */
@@ -144,7 +186,7 @@ export async function raiseTicket(
   const attachments = parseAttachments(String(formData.get('attachments') ?? ''), client.id)
   if ('error' in attachments) return attachments
 
-  const res = await sbInsert('mbjare_tickets', {
+  const res = await sbInsert<Ticket>('mbjare_tickets', {
     client_id: client.id,
     client_name: `${client.name}${client.company ? ` (${client.company})` : ''}`,
     subject,
@@ -158,5 +200,7 @@ export async function raiseTicket(
     status: 'Open',
   })
   if ('error' in res) return { error: res.error }
+  const ticket = res.data
+  after(() => notifyNewTicket(ticket, client))
   return { ok: true }
 }

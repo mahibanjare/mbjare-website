@@ -4,10 +4,14 @@ import { useEffect, useMemo, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import {
   Plus, Pencil, Trash2, X, Upload, Search, Check, LogOut, ShieldCheck,
-  Globe, Package, Briefcase, Star, HelpCircle, Users, LifeBuoy, RotateCcw, Building2, Sparkles, Paperclip, type LucideIcon,
+  Globe, Package, Briefcase, Star, HelpCircle, Users, LifeBuoy, RotateCcw, Building2, Sparkles, Paperclip, Send, type LucideIcon,
 } from 'lucide-react'
-import { saveRow, deleteRow, logout, uploadImage, importDefaults } from '@/app/admin/actions'
-import type { Collection, Field } from '@/lib/adminSchema'
+import {
+  saveRow, deleteRow, logout, uploadImage, importDefaults, addAdminComment, findTelegramChats,
+} from '@/app/admin/actions'
+import { readOnlyTypes, type Collection, type Field } from '@/lib/adminSchema'
+import type { TicketComment } from '@/types/content'
+import TicketThread from '@/components/tickets/TicketThread'
 import { formatBytes, type TicketAttachment } from '@/lib/tickets'
 
 type Row = Record<string, unknown> & { id?: string }
@@ -230,6 +234,95 @@ function ImageField({ field, initial }: { field: Field; initial: string }) {
   )
 }
 
+/** Interactive read-only blocks must not sit in a <label> (clicks would jump to its input). */
+function FieldWrap({ type, className, children }: { type: Field['type']; className: string; children: React.ReactNode }) {
+  return ['thread', 'info', 'files', 'telegram'].includes(type) ? (
+    <div className={className}>{children}</div>
+  ) : (
+    <label className={className}>{children}</label>
+  )
+}
+
+const WIDE: Field['type'][] = ['textarea', 'lines', 'json', 'image', 'files', 'thread', 'info', 'telegram']
+
+function InfoView({ lines }: { lines: unknown }) {
+  const list = Array.isArray(lines) ? (lines as string[]) : []
+  if (list.length === 0) return <p className="text-fg/40 text-sm">—</p>
+  return (
+    <ul className="rounded-xl bg-bg border border-fg/10 divide-y divide-fg/[0.06] text-sm">
+      {list.map((l, i) => (
+        <li key={i} className={`px-3.5 py-2 ${i === 0 ? 'font-medium text-fg' : 'text-fg/65 truncate'}`}>
+          {l}
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+/** Chat id input + list of people who recently messaged the alerts bot. */
+function TelegramField({ name, initial, hint }: { name: string; initial: string; hint?: string }) {
+  const [value, setValue] = useState(initial)
+  const [chats, setChats] = useState<{ id: string; name: string; username: string }[] | null>(null)
+  const [err, setErr] = useState('')
+  const [pending, start] = useTransition()
+
+  const load = () => {
+    setErr('')
+    start(async () => {
+      const res = await findTelegramChats()
+      if ('error' in res) setErr(res.error)
+      else setChats(res.chats)
+    })
+  }
+
+  return (
+    <div>
+      <div className="flex gap-2">
+        <input
+          name={name}
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          placeholder={hint}
+          className="flex-1 px-3.5 py-2.5 rounded-xl bg-bg border border-fg/15 text-fg text-sm mono-font focus:outline-none focus:border-accent"
+        />
+        <button type="button" onClick={load} disabled={pending} className="btn-ghost !py-2 !px-4 text-xs whitespace-nowrap disabled:opacity-50">
+          <Send size={13} /> {pending ? 'Dhoondh rahe…' : 'Bot se ID lao'}
+        </button>
+      </div>
+      {err && <p className="text-red-600 text-xs mt-1.5">{err}</p>}
+      {chats && (
+        <div className="mt-2 rounded-xl border border-fg/10 bg-bg p-2">
+          {chats.length === 0 ? (
+            <p className="text-fg/45 text-xs p-1.5">
+              Koi message nahi mila. Client se kahein bot ko Telegram par <b>/start</b> bheje, phir dobara dabayein.
+            </p>
+          ) : (
+            <>
+              <p className="text-fg/45 text-[11px] px-1.5 pb-1.5">Jisne bot ko message kiya — sahi client chunein:</p>
+              {chats.map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => {
+                    setValue(c.id)
+                    setChats(null)
+                  }}
+                  className="w-full flex items-center justify-between gap-3 px-2.5 py-2 rounded-lg text-left text-sm hover:bg-fg/[0.05]"
+                >
+                  <span className="truncate text-fg/80">
+                    {c.name || 'Unknown'} {c.username && <span className="text-fg/40">@{c.username}</span>}
+                  </span>
+                  <span className="mono-font text-[11px] text-fg/45">{c.id}</span>
+                </button>
+              ))}
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
 function FilesView({ files }: { files: unknown }) {
   const list = Array.isArray(files) ? (files as TicketAttachment[]) : []
   if (list.length === 0) return <p className="text-fg/40 text-sm">Koi file nahi.</p>
@@ -296,7 +389,7 @@ export default function AdminDashboard({
     try {
       payload = { ...(editing?.id ? { id: editing.id } : {}) }
       for (const f of col.fields) {
-        if (f.type === 'files') continue // read-only, keep what's stored
+        if (readOnlyTypes.includes(f.type)) continue // read-only, keep what's stored
         const val = fromInput(f, String(form.get(f.key) ?? ''))
         if (f.parent) {
           const obj = (payload[f.parent] as Record<string, unknown> | undefined) ?? {}
@@ -564,10 +657,28 @@ export default function AdminDashboard({
             </div>
             <div className="px-6 py-6 grid sm:grid-cols-2 gap-5">
               {col.fields.map((f) => (
-                <label key={f.key} className={`block ${f.type === 'textarea' || f.type === 'lines' || f.type === 'json' || f.type === 'image' || f.type === 'files' ? 'sm:col-span-2' : ''}`}>
+                <FieldWrap key={f.key} type={f.type} className={`block ${WIDE.includes(f.type) ? 'sm:col-span-2' : ''}`}>
                   <span className="mono-font text-[10px] uppercase tracking-[0.2em] text-fg/45 block mb-1.5">{f.label}</span>
                   {f.type === 'files' ? (
                     <FilesView files={getValue(f, editing)} />
+                  ) : f.type === 'thread' ? (
+                    editing.id ? (
+                      <TicketThread
+                        key={editing.id}
+                        me="admin"
+                        comments={(getValue(f, editing) as TicketComment[] | undefined) ?? []}
+                        hint="Send dabate hi client ko Telegram + email jayega. Ctrl+Enter = send"
+                        onSend={async (body) => {
+                          const res = await addAdminComment(editing.id!, body, 'Mbjare Team')
+                          if (!('error' in res)) router.refresh()
+                          return res
+                        }}
+                      />
+                    ) : null
+                  ) : f.type === 'info' ? (
+                    <InfoView lines={getValue(f, editing)} />
+                  ) : f.type === 'telegram' ? (
+                    <TelegramField name={f.key} initial={toInput(f, getValue(f, editing))} hint={f.hint} />
                   ) : f.type === 'image' ? (
                     <ImageField field={f} initial={toInput(f, getValue(f, editing))} />
                   ) : f.type === 'text' || f.type === 'number' ? (
@@ -587,7 +698,7 @@ export default function AdminDashboard({
                       className={`w-full px-3.5 py-2.5 rounded-xl bg-bg border border-fg/15 text-fg text-sm focus:outline-none focus:border-accent ${f.type === 'json' ? 'mono-font text-xs' : ''}`}
                     />
                   )}
-                </label>
+                </FieldWrap>
               ))}
             </div>
             <div className="sticky bottom-0 flex items-center gap-3 px-6 py-4 bg-bg-2/95 backdrop-blur border-t border-fg/10">

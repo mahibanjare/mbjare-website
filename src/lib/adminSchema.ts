@@ -1,7 +1,15 @@
 /** Field definitions for the admin panel forms — plain data, safe to import anywhere. */
 
-/** 'files' = read-only list of uploaded attachments (never sent back on save) */
-export type FieldType = 'text' | 'textarea' | 'lines' | 'json' | 'number' | 'image' | 'files'
+/**
+ * Read-only types (never sent back on save):
+ *   'files'  uploaded attachments · 'thread' ticket conversation + reply box · 'info' list of lines
+ * 'telegram' = text field with a "find chat id from the bot" helper
+ */
+export type FieldType =
+  | 'text' | 'textarea' | 'lines' | 'json' | 'number' | 'image'
+  | 'files' | 'thread' | 'info' | 'telegram'
+
+export const readOnlyTypes: FieldType[] = ['files', 'thread', 'info']
 
 export interface Field {
   key: string
@@ -132,6 +140,17 @@ export const collections: Collection[] = [
       { key: 'email', label: 'Login email', type: 'text' },
       { key: 'password', label: 'Login password', type: 'text', hint: 'client ko yahi email + password dena' },
       { key: 'active', label: 'Active? (true / false)', type: 'text', hint: 'false = login band' },
+      { key: 'phone', label: 'Phone / WhatsApp', type: 'text' },
+      {
+        key: 'telegram_chat_id',
+        label: 'Telegram chat ID (alerts ke liye)',
+        type: 'telegram',
+        hint: 'client bot ko /start bheje, phir "Bot se ID lao"',
+      },
+      { key: 'due_amount', label: 'Due payment (₹)', type: 'number', hint: '0 = koi baaki nahi' },
+      { key: 'due_date', label: 'Due date', type: 'text', hint: 'e.g. 31 Dec 2026' },
+      { key: 'due_note', label: 'Payment kis cheez ka hai', type: 'textarea', hint: 'e.g. Website AMC 2027 — UPI: …' },
+      { key: 'ticket_summary', label: 'Is client ke tickets', type: 'info' },
     ],
   },
   {
@@ -153,6 +172,7 @@ export const collections: Collection[] = [
       { key: 'description', label: 'Description', type: 'textarea' },
       { key: 'links', label: 'Links (client ne diye)', type: 'lines' },
       { key: 'attachments', label: 'Attachments (client ne upload kiye)', type: 'files' },
+      { key: 'comments', label: 'Baatcheet (client ko Telegram + email jayega)', type: 'thread' },
     ],
   },
 ]

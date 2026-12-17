@@ -3,7 +3,10 @@
 import { cookies } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { revalidateTag } from 'next/cache'
-import { sbUpsert, sbDelete, sbUploadImage, sbSelectAdmin, sbInsertMany } from '@/lib/supabase'
+import { after } from 'next/server'
+import { sbUpsert, sbDelete, sbUploadImage, sbSelectAdmin, sbInsertMany, sbSelectWhere, sbInsert } from '@/lib/supabase'
+import type { Client, Ticket, TicketComment } from '@/types/content'
+import { notifyStatusChange, notifyTeamReply, recentTelegramChats } from '@/lib/notify'
 import { tableWhitelist } from '@/lib/adminSchema'
 import { missingDefaults, seedTables } from '@/lib/contentSeed'
 
@@ -40,9 +43,61 @@ export async function saveRow(table: string, row: Record<string, unknown>): Prom
       if (seedErr) return seedErr
     }
   }
+  // Remember the ticket's old status so the client can be told when it changes
+  const before =
+    table === 'mbjare_tickets' && typeof row.id === 'string'
+      ? (await sbSelectWhere<Ticket>('mbjare_tickets', 'id', row.id))?.[0]
+      : undefined
+
   const err = await sbUpsert(table, row)
   if (!err) revalidateTag('content', 'max')
+
+  if (!err && before && typeof row.status === 'string' && row.status !== before.status) {
+    const ticket = { ...before, ...row } as Ticket
+    after(async () => {
+      const client = await clientOf(ticket.client_id)
+      if (client) await notifyStatusChange(ticket, client)
+    })
+  }
   return err
+}
+
+async function clientOf(id: string): Promise<Client | undefined> {
+  return (await sbSelectWhere<Client>('mbjare_clients', 'id', id, 'sort.asc'))?.[0]
+}
+
+/** Team reply on a ticket → saved in the thread, client gets Telegram + email. */
+export async function addAdminComment(
+  ticketId: string,
+  body: string,
+  authorName: string,
+): Promise<{ error: string } | { comment: TicketComment }> {
+  if (!(await isAdmin())) return { error: 'Not authorized' }
+  const text = body.trim().slice(0, 4000)
+  if (!text) return { error: 'Message khali hai.' }
+  const ticket = (await sbSelectWhere<Ticket>('mbjare_tickets', 'id', ticketId))?.[0]
+  if (!ticket) return { error: 'Ticket nahi mila.' }
+
+  const res = await sbInsert<TicketComment>('mbjare_ticket_comments', {
+    ticket_id: ticket.id,
+    author: 'admin',
+    author_name: authorName.trim().slice(0, 60) || 'Mbjare Team',
+    body: text,
+  })
+  if ('error' in res) return { error: res.error }
+
+  const comment = res.data
+  after(async () => {
+    const client = await clientOf(ticket.client_id)
+    if (client) await notifyTeamReply(ticket, client, comment)
+  })
+  return { comment }
+}
+
+/** People who recently messaged the alerts bot — to fill a client's Telegram chat id. */
+export async function findTelegramChats() {
+  if (!(await isAdmin())) return { error: 'Not authorized' }
+  return recentTelegramChats()
 }
 
 /** Copy built-in entries (portfolio / testimonials / FAQs) missing from the table back in. */

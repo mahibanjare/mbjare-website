@@ -55,6 +55,25 @@ export async function sbSelectWhere<T>(
   }
 }
 
+/** Rows where column is one of values (empty list → empty result). */
+export async function sbSelectIn<T>(
+  table: string,
+  column: string,
+  values: string[],
+  order = 'created_at.asc',
+): Promise<T[]> {
+  if (!supabaseConfigured || values.length === 0) return []
+  try {
+    const list = values.map((v) => `"${v.replace(/"/g, '')}"`).join(',')
+    const q = `${url}/rest/v1/${table}?select=*&${column}=in.(${encodeURIComponent(list)})&order=${order}`
+    const res = await fetch(q, { headers: headers(), cache: 'no-store' })
+    if (!res.ok) return []
+    return (await res.json()) as T[]
+  } catch {
+    return []
+  }
+}
+
 /** Insert one row, return the created row (with generated id / ticket_no). */
 export async function sbInsert<T>(
   table: string,
