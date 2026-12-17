@@ -178,6 +178,12 @@ export default function TicketTable({ tickets }: { tickets: Ticket[] }) {
                             )}
                             {(t.attachments?.length ?? 0) > 0 && (
                               <div className="mb-3 flex flex-wrap gap-2">
+                                {t.attachments.filter((a) => a.type.startsWith('audio/') && a.url).map((a) => (
+                                  <div key={`play-${a.path}`} className="w-full flex items-center gap-2">
+                                    <span className="text-xs text-fg/50 shrink-0">🎙 Voice note</span>
+                                    <audio controls preload="none" src={a.url} className="h-9 w-full max-w-md" />
+                                  </div>
+                                ))}
                                 {t.attachments.map((a) => (
                                   <a
                                     key={a.path}

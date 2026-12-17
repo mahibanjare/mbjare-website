@@ -234,6 +234,27 @@ export async function sbSignedUrls(
   }
 }
 
+/** Call a Supabase Edge Function with the server key (secrets stay inside the function). */
+export async function sbFunction<T>(name: string, body: unknown): Promise<T | null> {
+  if (!supabaseConfigured) return null
+  try {
+    const res = await fetch(`${url}/functions/v1/${name}`, {
+      method: 'POST',
+      headers: headers(),
+      body: JSON.stringify(body),
+      cache: 'no-store',
+    })
+    if (!res.ok) {
+      console.error(`[supabase] function ${name} failed: ${res.status}`)
+      return null
+    }
+    return (await res.json()) as T
+  } catch {
+    console.error(`[supabase] function ${name} request error`)
+    return null
+  }
+}
+
 export async function sbDelete(table: string, id: string): Promise<string | null> {
   if (!supabaseConfigured) return 'Supabase is not configured'
   const res = await fetch(`${url}/rest/v1/${table}?id=eq.${encodeURIComponent(id)}`, {

@@ -38,7 +38,7 @@ export const REQUEST_TYPES = [
   },
 ] as const
 
-export const ACCEPTED_FILES = 'image/*,video/*,application/pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.zip'
+export const ACCEPTED_FILES = 'image/*,video/*,audio/*,application/pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.zip'
 
 export interface TicketAttachment {
   path: string

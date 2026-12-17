@@ -328,6 +328,12 @@ function FilesView({ files }: { files: unknown }) {
   if (list.length === 0) return <p className="text-fg/40 text-sm">Koi file nahi.</p>
   return (
     <div className="flex flex-wrap gap-2">
+      {list.filter((a) => a.type?.startsWith('audio/') && a.url).map((a) => (
+        <div key={`play-${a.path}`} className="w-full flex items-center gap-2">
+          <span className="text-xs text-fg/50 shrink-0">🎙 Voice note</span>
+          <audio controls preload="none" src={a.url} className="h-9 w-full" />
+        </div>
+      ))}
       {list.map((a) => (
         <a
           key={a.path}

@@ -179,18 +179,20 @@ export async function raiseTicket(
   const rawType = String(formData.get('request_type') ?? '').trim()
   const requestType = REQUEST_TYPES.some((t) => t.value === rawType) ? rawType : 'General sawal'
   const project = String(formData.get('project') ?? '').trim().slice(0, 120)
-  if (!subject || !description) return { error: 'Subject aur description dono zaroori hain.' }
+  if (!subject) return { error: 'Subject zaroori hai.' }
 
   const links = parseLinks(String(formData.get('links') ?? ''))
   if ('error' in links) return links
   const attachments = parseAttachments(String(formData.get('attachments') ?? ''), client.id)
   if ('error' in attachments) return attachments
+  const hasVoice = attachments.some((a) => a.type.startsWith('audio/'))
+  if (!description && !hasVoice) return { error: 'Details likhein, bolkar likhein, ya voice note record karein.' }
 
   const res = await sbInsert<Ticket>('mbjare_tickets', {
     client_id: client.id,
     client_name: `${client.name}${client.company ? ` (${client.company})` : ''}`,
     subject,
-    description,
+    description: description || '🎙 Voice note me detail di gayi hai.',
     category,
     request_type: requestType,
     project,

@@ -1,15 +1,17 @@
 /**
- * Ticket notifications — Telegram (admin + client) and email (client).
- * Server-only. Every channel is optional: with its env vars missing it is skipped.
+ * Ticket notifications — Telegram (team + client) and email (client).
+ * Server-only. Messages are built here; sending happens in the Supabase Edge
+ * Function `mbjare-notify`, which holds the secrets (Supabase → Edge Functions → Secrets):
  *
- *   TELEGRAM_BOT_TOKEN      bot from @BotFather
- *   TELEGRAM_ADMIN_CHAT_ID  Mbjare team chat id(s), comma-separated
- *   RESEND_API_KEY          resend.com API key (domain mbjare.com verified there)
- *   EMAIL_FROM              e.g. "Mbjare Support <support@mbjare.com>"
+ *   MBJARE_TELEGRAM_BOT_TOKEN      bot from @BotFather
+ *   MBJARE_TELEGRAM_ADMIN_CHAT_ID  Mbjare team chat id(s), comma-separated
+ *   MBJARE_RESEND_API_KEY          resend.com API key (mbjare.com verified there)
+ *   MBJARE_EMAIL_FROM              e.g. "Mbjare Support <support@mbjare.com>"
  *
- * Never log a request URL here: the Telegram token is part of it.
+ * A channel whose secret is missing is skipped inside the function.
  */
 import { site } from '@/content/site'
+import { sbFunction } from '@/lib/supabase'
 import type { Ticket, TicketComment } from '@/types/content'
 
 const PORTAL_URL = `${site.url}/portal`
@@ -26,49 +28,25 @@ const esc = (s: unknown) =>
 
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s)
 
-/* ── Channels ─────────────────────────────────────────────────────── */
+/* ── Delivery (via Edge Function) ─────────────────────────────────── */
 
-export async function telegramSend(chatId: string | null | undefined, html: string): Promise<boolean> {
-  const token = process.env.TELEGRAM_BOT_TOKEN
-  const id = String(chatId ?? '').trim()
-  if (!token || !id) return false
-  try {
-    const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ chat_id: id, text: html, parse_mode: 'HTML', disable_web_page_preview: true }),
-      cache: 'no-store',
-    })
-    if (!res.ok) console.error(`[notify] telegram failed: ${res.status}`)
-    return res.ok
-  } catch {
-    console.error('[notify] telegram request error')
-    return false
-  }
+interface Outbox {
+  /** Sent to every chat in MBJARE_TELEGRAM_ADMIN_CHAT_ID */
+  team?: string
+  client?: NotifyClient
+  clientTelegram?: string
+  clientEmail?: { subject: string; html: string }
 }
 
-async function telegramAdmins(html: string) {
-  const ids = (process.env.TELEGRAM_ADMIN_CHAT_ID ?? '').split(',').map((s) => s.trim()).filter(Boolean)
-  await Promise.all(ids.map((id) => telegramSend(id, html)))
-}
-
-export async function sendEmail(to: string | null | undefined, subject: string, html: string): Promise<boolean> {
-  const key = process.env.RESEND_API_KEY
-  const from = process.env.EMAIL_FROM || 'Mbjare Support <support@mbjare.com>'
-  if (!key || !to) return false
-  try {
-    const res = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ from, to: [to], subject, html }),
-      cache: 'no-store',
-    })
-    if (!res.ok) console.error(`[notify] email failed: ${res.status}`)
-    return res.ok
-  } catch {
-    console.error('[notify] email request error')
-    return false
-  }
+async function deliver(o: Outbox) {
+  const chat = String(o.client?.telegram_chat_id ?? '').trim()
+  const to = String(o.client?.email ?? '').trim()
+  await sbFunction('mbjare-notify', {
+    action: 'send',
+    admin_telegram: o.team ? [o.team] : [],
+    telegram: chat && o.clientTelegram ? [{ chat_id: chat, html: o.clientTelegram }] : [],
+    email: to && o.clientEmail ? [{ to, ...o.clientEmail }] : [],
+  })
 }
 
 function emailLayout(heading: string, bodyHtml: string, cta = 'Portal kholein') {
@@ -92,65 +70,60 @@ const quote = (s: string) =>
 
 /** Client raised a ticket → team alert + confirmation to the client. */
 export async function notifyNewTicket(t: Ticket, c: NotifyClient) {
+  const voice = (t.attachments ?? []).filter((a) => a.type.startsWith('audio/')).length
+  const files = (t.attachments?.length ?? 0) - voice
   const extras = [
     t.links?.length ? `🔗 ${t.links.length} link` : '',
-    t.attachments?.length ? `📎 ${t.attachments.length} file` : '',
+    files ? `📎 ${files} file` : '',
+    voice ? `🎙 ${voice} voice note` : '',
   ].filter(Boolean).join(' · ')
 
-  await Promise.all([
-    telegramAdmins(
-      [
-        `🆕 <b>Naya ticket #${t.ticket_no}</b> · ${esc(t.request_type)} · <b>${esc(t.priority)}</b>`,
-        `👤 ${esc(t.client_name)}`,
-        t.project ? `📁 ${esc(t.project)}` : null,
-        ``,
-        `<b>${esc(t.subject)}</b>`,
-        esc(clip(t.description, 500)),
-        extras || null,
-        ``,
-        `<a href="${ADMIN_URL}">Admin me kholein</a>`,
-      ].filter((l) => l !== null).join('\n'),
-    ),
-    telegramSend(
-      c.telegram_chat_id,
-      `✅ <b>Ticket #${t.ticket_no} mil gaya</b>\n${esc(t.subject)}\n\nMbjare team jald dekhegi. Update yahin milega.\n<a href="${PORTAL_URL}">Portal kholein</a>`,
-    ),
-    sendEmail(
-      c.email,
-      `Ticket #${t.ticket_no} mil gaya — ${clip(t.subject, 60)}`,
-      emailLayout(
+  await deliver({
+    client: c,
+    team: [
+      `🆕 <b>Naya ticket #${t.ticket_no}</b> · ${esc(t.request_type)} · <b>${esc(t.priority)}</b>`,
+      `👤 ${esc(t.client_name)}`,
+      t.project ? `📁 ${esc(t.project)}` : null,
+      '',
+      `<b>${esc(t.subject)}</b>`,
+      esc(clip(t.description, 500)),
+      extras || null,
+      '',
+      `<a href="${ADMIN_URL}">Admin me kholein</a>`,
+    ].filter((l) => l !== null).join('\n'),
+    clientTelegram: `✅ <b>Ticket #${t.ticket_no} mil gaya</b>\n${esc(t.subject)}\n\nMbjare team jald dekhegi. Update yahin milega.\n<a href="${PORTAL_URL}">Portal kholein</a>`,
+    clientEmail: {
+      subject: `Ticket #${t.ticket_no} mil gaya — ${clip(t.subject, 60)}`,
+      html: emailLayout(
         `Ticket #${t.ticket_no} mil gaya ✅`,
         p(`Namaste ${esc(c.name)},`) +
           p(`Aapka ticket <b>${esc(t.subject)}</b> hamari team tak pahunch gaya hai. Status badalne ya jawab aane par aapko yahin update milega.`),
       ),
-    ),
-  ])
+    },
+  })
 }
 
 /** Client wrote on a ticket → team alert. */
 export async function notifyClientComment(t: Pick<Ticket, 'ticket_no' | 'subject' | 'client_name'>, body: string) {
-  await telegramAdmins(
-    `💬 <b>Ticket #${t.ticket_no}</b> par client ka message\n👤 ${esc(t.client_name)}\n<b>${esc(t.subject)}</b>\n\n${esc(clip(body, 800))}\n\n<a href="${ADMIN_URL}">Admin me jawab dein</a>`,
-  )
+  await deliver({
+    team: `💬 <b>Ticket #${t.ticket_no}</b> par client ka message\n👤 ${esc(t.client_name)}\n<b>${esc(t.subject)}</b>\n\n${esc(clip(body, 800))}\n\n<a href="${ADMIN_URL}">Admin me jawab dein</a>`,
+  })
 }
 
 /** Team replied on a ticket → client gets Telegram + email. */
 export async function notifyTeamReply(t: Pick<Ticket, 'ticket_no' | 'subject'>, c: NotifyClient, reply: TicketComment) {
-  await Promise.all([
-    telegramSend(
-      c.telegram_chat_id,
-      `💬 <b>Ticket #${t.ticket_no}</b> par Mbjare team ka jawab\n<b>${esc(t.subject)}</b>\n\n${esc(clip(reply.body, 800))}\n\n<a href="${PORTAL_URL}">Portal me reply karein</a>`,
-    ),
-    sendEmail(
-      c.email,
-      `Ticket #${t.ticket_no} par jawab — ${clip(t.subject, 60)}`,
-      emailLayout(
+  await deliver({
+    client: c,
+    clientTelegram: `💬 <b>Ticket #${t.ticket_no}</b> par Mbjare team ka jawab\n<b>${esc(t.subject)}</b>\n\n${esc(clip(reply.body, 800))}\n\n<a href="${PORTAL_URL}">Portal me reply karein</a>`,
+    clientEmail: {
+      subject: `Ticket #${t.ticket_no} par jawab — ${clip(t.subject, 60)}`,
+      html: emailLayout(
         `Ticket #${t.ticket_no} par naya jawab`,
         p(`Namaste ${esc(c.name)},`) + p(`<b>${esc(t.subject)}</b> par Mbjare team ne likha:`) + quote(reply.body),
         'Portal me reply karein',
       ),
-    ),
-  ])
+    },
+  })
 }
 
 const STATUS_LINE: Record<string, string> = {
@@ -163,45 +136,29 @@ const STATUS_LINE: Record<string, string> = {
 export async function notifyStatusChange(t: Ticket, c: NotifyClient) {
   const line = STATUS_LINE[t.status] ?? `Status: ${t.status}`
   const note = t.status === 'Resolved' && t.resolution ? t.resolution : ''
-  await Promise.all([
-    telegramSend(
-      c.telegram_chat_id,
-      `<b>Ticket #${t.ticket_no}: ${esc(t.status)}</b>\n${esc(t.subject)}\n\n${line}${note ? `\n\n${esc(clip(note, 600))}` : ''}\n\n<a href="${PORTAL_URL}">Portal kholein</a>`,
-    ),
-    sendEmail(
-      c.email,
-      `Ticket #${t.ticket_no}: ${t.status} — ${clip(t.subject, 60)}`,
-      emailLayout(
+  await deliver({
+    client: c,
+    clientTelegram: `<b>Ticket #${t.ticket_no}: ${esc(t.status)}</b>\n${esc(t.subject)}\n\n${line}${note ? `\n\n${esc(clip(note, 600))}` : ''}\n\n<a href="${PORTAL_URL}">Portal kholein</a>`,
+    clientEmail: {
+      subject: `Ticket #${t.ticket_no}: ${t.status} — ${clip(t.subject, 60)}`,
+      html: emailLayout(
         `Ticket #${t.ticket_no}: ${esc(t.status)}`,
         p(`Namaste ${esc(c.name)},`) + p(`<b>${esc(t.subject)}</b>`) + p(line) + (note ? quote(note) : '') +
           (t.status === 'Resolved' ? p('Agar problem abhi bhi hai to portal me ticket par reply kar dein.') : ''),
       ),
-    ),
-  ])
+    },
+  })
 }
 
-/** Recent chats that messaged the bot — lets admin pick a client's chat id. */
+/** Recent chats that messaged the alerts bot — lets admin pick a client's chat id. */
 export async function recentTelegramChats(): Promise<
   { chats: { id: string; name: string; username: string }[] } | { error: string }
 > {
-  const token = process.env.TELEGRAM_BOT_TOKEN
-  if (!token) return { error: 'TELEGRAM_BOT_TOKEN Vercel me set nahi hai.' }
-  try {
-    const res = await fetch(`https://api.telegram.org/bot${token}/getUpdates?limit=100`, { cache: 'no-store' })
-    if (res.status === 409) return { error: 'Is bot par webhook laga hai — Mbjare alerts ke liye alag bot banayein.' }
-    if (!res.ok) return { error: `Telegram se list nahi mili (${res.status}).` }
-    const data = (await res.json()) as {
-      result?: { message?: { chat?: { id: number; first_name?: string; last_name?: string; title?: string; username?: string } } }[]
-    }
-    const seen = new Map<string, { id: string; name: string; username: string }>()
-    for (const u of data.result ?? []) {
-      const ch = u.message?.chat
-      if (!ch) continue
-      const name = ch.title || [ch.first_name, ch.last_name].filter(Boolean).join(' ')
-      seen.set(String(ch.id), { id: String(ch.id), name, username: ch.username ?? '' })
-    }
-    return { chats: [...seen.values()].reverse() }
-  } catch {
-    return { error: 'Telegram se connect nahi ho paya.' }
-  }
+  const res = await sbFunction<{ chats?: { id: string; name: string; username: string }[]; error?: string }>(
+    'mbjare-notify',
+    { action: 'telegram-chats' },
+  )
+  if (!res) return { error: 'Supabase function se connect nahi ho paya.' }
+  if (res.error) return { error: res.error }
+  return { chats: res.chats ?? [] }
 }

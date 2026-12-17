@@ -1,8 +1,10 @@
 'use client'
 
-import { startTransition, useActionState, useEffect, useRef, useState } from 'react'
+import { startTransition, useActionState, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { Send, CheckCircle2, Paperclip, X, FileText, Link2 } from 'lucide-react'
+import { Send, CheckCircle2, Paperclip, X, FileText, Link2, Mic } from 'lucide-react'
+import DictationButton from './DictationButton'
+import VoiceRecorder from './VoiceRecorder'
 import { raiseTicket, requestUploadSlots } from '@/app/portal/actions'
 import {
   REQUEST_TYPES, MAX_FILES, MAX_FILE_BYTES, MAX_LINKS, ACCEPTED_FILES, formatBytes, type TicketAttachment,
@@ -34,6 +36,14 @@ export default function RaiseTicketForm({
   const [files, setFiles] = useState<File[]>([])
   const [uploading, setUploading] = useState(false)
   const [fileError, setFileError] = useState('')
+  const [details, setDetails] = useState('')
+  const [listening, setListening] = useState(false)
+  const [recording, setRecording] = useState(false)
+  const previews = useMemo(
+    () => files.map((f) => (f.type.startsWith('audio/') ? URL.createObjectURL(f) : '')),
+    [files],
+  )
+  useEffect(() => () => previews.forEach((u) => u && URL.revokeObjectURL(u)), [previews])
   const formRef = useRef<HTMLFormElement>(null)
   const router = useRouter()
 
@@ -46,13 +56,14 @@ export default function RaiseTicketForm({
       setPriority('Medium')
       setType(REQUEST_TYPES[0].value)
       setFiles([])
+      setDetails('')
       router.refresh()
       const t = setTimeout(() => onSuccess?.(), 900)
       return () => clearTimeout(t)
     }
   }, [state, router, onSuccess])
 
-  const addFiles = (list: FileList | null) => {
+  const addFiles = (list: FileList | File[] | null) => {
     setFileError('')
     const picked = Array.from(list ?? [])
     const tooBig = picked.find((f) => f.size > MAX_FILE_BYTES)
@@ -65,6 +76,10 @@ export default function RaiseTicketForm({
   // Upload files straight to storage first, then submit the ticket with their paths
   const onSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
+    if (listening || recording) {
+      setFileError('Pehle mic / recording band karein, phir submit karein.')
+      return
+    }
     setFileError('')
     const fd = new FormData(e.currentTarget)
     let attachments: TicketAttachment[] = []
@@ -193,10 +208,30 @@ export default function RaiseTicketForm({
         </div>
 
         {/* Details */}
-        <label className="block mb-4">
-          <span className={label}>Details</span>
-          <textarea name="description" required rows={5} placeholder={hint} className={`${input} resize-y`} />
-        </label>
+        <div className="mb-4">
+          <label htmlFor="ticket-details" className={label}>Details</label>
+          <textarea
+            id="ticket-details"
+            name="description"
+            required={!files.some((f) => f.type.startsWith('audio/'))}
+            rows={5}
+            value={details}
+            onChange={(e) => setDetails(e.target.value)}
+            placeholder={hint}
+            className={`${input} resize-y ${listening ? '!border-red-400' : ''}`}
+          />
+          <div className="mt-2 flex flex-wrap items-start gap-x-4 gap-y-2">
+            <DictationButton value={details} onChange={setDetails} disabled={recording} onListeningChange={setListening} />
+            <VoiceRecorder
+              disabled={listening || files.length >= MAX_FILES}
+              onRecordingChange={setRecording}
+              onRecorded={(f) => addFiles([f])}
+            />
+          </div>
+          <p className="mt-1.5 text-[11px] text-fg/40">
+            Bolkar likhein = aapki awaaz text ban kar upar jud jayegi. Voice note = awaaz recording ticket ke saath jayegi.
+          </p>
+        </div>
 
         {/* Links */}
         <label className="block mb-4">
@@ -236,9 +271,14 @@ export default function RaiseTicketForm({
           {files.length > 0 && (
             <ul className="mt-2.5 space-y-1.5">
               {files.map((f, i) => (
-                <li key={`${f.name}-${i}`} className="flex items-center gap-2.5 px-3 py-2 rounded-lg bg-bg border border-fg/10 text-sm">
-                  <FileText size={14} className="text-fg/40 shrink-0" />
-                  <span className="truncate text-fg/75 flex-1">{f.name}</span>
+                <li key={`${f.name}-${i}`} className="flex flex-wrap items-center gap-2.5 px-3 py-2 rounded-lg bg-bg border border-fg/10 text-sm">
+                  {f.type.startsWith('audio/') ? (
+                    <Mic size={14} className="text-accent shrink-0" />
+                  ) : (
+                    <FileText size={14} className="text-fg/40 shrink-0" />
+                  )}
+                  <span className="truncate text-fg/75 flex-1 min-w-[120px]">{f.name}</span>
+                  {previews[i] && <audio controls src={previews[i]} className="h-8 max-w-[220px]" />}
                   <span className="mono-font text-[10px] text-fg/40 shrink-0">{formatBytes(f.size)}</span>
                   <button
                     type="button"
