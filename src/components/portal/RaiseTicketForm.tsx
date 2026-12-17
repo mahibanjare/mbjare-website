@@ -1,9 +1,12 @@
 'use client'
 
-import { useActionState, useEffect, useRef, useState } from 'react'
+import { startTransition, useActionState, useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { Send, CheckCircle2 } from 'lucide-react'
-import { raiseTicket } from '@/app/portal/actions'
+import { Send, CheckCircle2, Paperclip, X, FileText, Link2 } from 'lucide-react'
+import { raiseTicket, requestUploadSlots } from '@/app/portal/actions'
+import {
+  REQUEST_TYPES, MAX_FILES, MAX_FILE_BYTES, MAX_LINKS, ACCEPTED_FILES, formatBytes, type TicketAttachment,
+} from '@/lib/tickets'
 
 const PRIORITIES = [
   { value: 'Low', dot: 'bg-fg/40' },
@@ -11,27 +14,93 @@ const PRIORITIES = [
   { value: 'High', dot: 'bg-red-500' },
 ] as const
 
+const label = 'mono-font text-[10px] uppercase tracking-[0.2em] text-fg/45 block mb-1.5'
+const input =
+  'w-full px-3.5 py-2.5 rounded-xl bg-bg border border-fg/15 text-fg text-sm transition-colors focus:outline-none focus:border-accent'
+
 export default function RaiseTicketForm({
   categories,
+  projects = [],
   onSuccess,
 }: {
   categories: string[]
+  /** Projects this client used before — offered as suggestions */
+  projects?: string[]
   onSuccess?: () => void
 }) {
   const [state, action, pending] = useActionState(raiseTicket, undefined)
   const [priority, setPriority] = useState('Medium')
+  const [type, setType] = useState<string>(REQUEST_TYPES[0].value)
+  const [files, setFiles] = useState<File[]>([])
+  const [uploading, setUploading] = useState(false)
+  const [fileError, setFileError] = useState('')
   const formRef = useRef<HTMLFormElement>(null)
   const router = useRouter()
+
+  const hint = REQUEST_TYPES.find((t) => t.value === type)?.hint ?? ''
+  const busy = pending || uploading
 
   useEffect(() => {
     if (state?.ok) {
       formRef.current?.reset()
       setPriority('Medium')
+      setType(REQUEST_TYPES[0].value)
+      setFiles([])
       router.refresh()
       const t = setTimeout(() => onSuccess?.(), 900)
       return () => clearTimeout(t)
     }
   }, [state, router, onSuccess])
+
+  const addFiles = (list: FileList | null) => {
+    setFileError('')
+    const picked = Array.from(list ?? [])
+    const tooBig = picked.find((f) => f.size > MAX_FILE_BYTES)
+    if (tooBig) setFileError(`"${tooBig.name}" 10 MB se badi hai.`)
+    const next = [...files, ...picked.filter((f) => f.size <= MAX_FILE_BYTES)]
+    if (next.length > MAX_FILES) setFileError(`Max ${MAX_FILES} files.`)
+    setFiles(next.slice(0, MAX_FILES))
+  }
+
+  // Upload files straight to storage first, then submit the ticket with their paths
+  const onSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault()
+    setFileError('')
+    const fd = new FormData(e.currentTarget)
+    let attachments: TicketAttachment[] = []
+
+    if (files.length > 0) {
+      setUploading(true)
+      try {
+        const res = await requestUploadSlots(files.map((f) => ({ name: f.name, size: f.size, type: f.type })))
+        if ('error' in res) throw new Error(res.error)
+        await Promise.all(
+          res.slots.map(async (slot, i) => {
+            const up = await fetch(slot.uploadUrl, {
+              method: 'PUT',
+              headers: { 'Content-Type': files[i].type || 'application/octet-stream' },
+              body: files[i],
+            })
+            if (!up.ok) throw new Error(`"${files[i].name}" upload nahi hui — dobara try karein.`)
+          }),
+        )
+        attachments = res.slots.map((slot, i) => ({
+          path: slot.path,
+          name: files[i].name,
+          size: files[i].size,
+          type: files[i].type,
+        }))
+      } catch (err) {
+        setFileError((err as Error).message || 'Upload failed')
+        setUploading(false)
+        return
+      }
+      setUploading(false)
+    }
+
+    fd.set('attachments', JSON.stringify(attachments))
+    startTransition(() => action(fd))
+  }
 
   return (
     <div className="glass-card p-6 sm:p-7 max-w-2xl">
@@ -40,42 +109,70 @@ export default function RaiseTicketForm({
         <p className="text-fg/45 text-sm mt-1">Jitni detail denge, utni jaldi resolve hoga.</p>
       </div>
 
-      <form ref={formRef} action={action}>
+      <form ref={formRef} onSubmit={onSubmit}>
         <input type="hidden" name="priority" value={priority} />
+        <input type="hidden" name="request_type" value={type} />
+
+        {/* Request type */}
+        <div className="mb-5">
+          <span className={label}>Kis cheez me help chahiye?</span>
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+            {REQUEST_TYPES.map((t) => (
+              <button
+                key={t.value}
+                type="button"
+                onClick={() => setType(t.value)}
+                aria-pressed={type === t.value}
+                className={`px-3 py-2.5 rounded-xl text-[13px] font-medium text-left transition-all border ${
+                  type === t.value
+                    ? 'bg-accent text-[#fffdf8] border-accent shadow-[var(--sh)]'
+                    : 'bg-bg border-fg/15 text-fg/65 hover:text-fg hover:border-fg/30'
+                }`}
+              >
+                {t.value}
+              </button>
+            ))}
+          </div>
+        </div>
 
         {/* Subject */}
         <label className="block mb-4">
-          <span className="mono-font text-[10px] uppercase tracking-[0.2em] text-fg/45 block mb-1.5">
-            Subject
-          </span>
-          <input
-            name="subject"
-            required
-            placeholder="Ek line me apni problem"
-            className="w-full px-3.5 py-2.5 rounded-xl bg-bg border border-fg/15 text-fg text-sm transition-colors focus:outline-none focus:border-accent"
-          />
+          <span className={label}>Subject</span>
+          <input name="subject" required maxLength={150} placeholder="Ek line me apni baat" className={input} />
         </label>
 
-        {/* Category */}
-        <label className="block mb-4">
-          <span className="mono-font text-[10px] uppercase tracking-[0.2em] text-fg/45 block mb-1.5">
-            Service / Category
-          </span>
-          <select
-            name="category"
-            className="w-full px-3.5 py-2.5 rounded-xl bg-bg border border-fg/15 text-fg text-sm transition-colors focus:outline-none focus:border-accent"
-          >
-            {categories.map((c) => (
-              <option key={c}>{c}</option>
-            ))}
-          </select>
-        </label>
+        <div className="grid sm:grid-cols-2 gap-4 mb-4">
+          {/* Project */}
+          <label className="block">
+            <span className={label}>Kaunsa project?</span>
+            <input
+              name="project"
+              list="portal-projects"
+              maxLength={120}
+              placeholder="e.g. website, billing app…"
+              className={input}
+            />
+            <datalist id="portal-projects">
+              {projects.map((p) => (
+                <option key={p} value={p} />
+              ))}
+            </datalist>
+          </label>
+
+          {/* Category */}
+          <label className="block">
+            <span className={label}>Related service</span>
+            <select name="category" className={input}>
+              {categories.map((c) => (
+                <option key={c}>{c}</option>
+              ))}
+            </select>
+          </label>
+        </div>
 
         {/* Priority — segmented control */}
         <div className="mb-4">
-          <span className="mono-font text-[10px] uppercase tracking-[0.2em] text-fg/45 block mb-1.5">
-            Priority
-          </span>
+          <span className={label}>Priority</span>
           <div className="flex gap-1.5 p-1 rounded-xl bg-bg border border-fg/15">
             {PRIORITIES.map((p) => (
               <button
@@ -96,18 +193,67 @@ export default function RaiseTicketForm({
         </div>
 
         {/* Details */}
-        <label className="block mb-5">
-          <span className="mono-font text-[10px] uppercase tracking-[0.2em] text-fg/45 block mb-1.5">
-            Details
+        <label className="block mb-4">
+          <span className={label}>Details</span>
+          <textarea name="description" required rows={5} placeholder={hint} className={`${input} resize-y`} />
+        </label>
+
+        {/* Links */}
+        <label className="block mb-4">
+          <span className={`${label} flex items-center gap-1.5`}>
+            <Link2 size={12} /> Links (optional, max {MAX_LINKS})
           </span>
           <textarea
-            name="description"
-            required
-            rows={5}
-            placeholder="Poori detail likhein — kya problem hai, kahan aa rahi hai, kab se…"
-            className="w-full px-3.5 py-2.5 rounded-xl bg-bg border border-fg/15 text-fg text-sm transition-colors focus:outline-none focus:border-accent resize-y"
+            name="links"
+            rows={2}
+            placeholder={'https://aapki-website.com/page-jaha-problem-hai\nek line me ek link'}
+            className={`${input} resize-y mono-font text-xs`}
           />
         </label>
+
+        {/* Attachments */}
+        <div className="mb-5">
+          <span className={`${label} flex items-center gap-1.5`}>
+            <Paperclip size={12} /> Attachments (screenshot, video, PDF… max {MAX_FILES}, 10 MB each)
+          </span>
+          <label
+            className={`flex items-center justify-center gap-2 px-4 py-4 rounded-xl border border-dashed border-fg/25 text-sm text-fg/55 cursor-pointer transition-colors hover:border-accent hover:text-fg ${
+              files.length >= MAX_FILES ? 'opacity-50 pointer-events-none' : ''
+            }`}
+          >
+            <Paperclip size={15} /> Files choose karein
+            <input
+              type="file"
+              multiple
+              accept={ACCEPTED_FILES}
+              onChange={(e) => {
+                addFiles(e.target.files)
+                e.target.value = ''
+              }}
+              className="hidden"
+            />
+          </label>
+          {files.length > 0 && (
+            <ul className="mt-2.5 space-y-1.5">
+              {files.map((f, i) => (
+                <li key={`${f.name}-${i}`} className="flex items-center gap-2.5 px-3 py-2 rounded-lg bg-bg border border-fg/10 text-sm">
+                  <FileText size={14} className="text-fg/40 shrink-0" />
+                  <span className="truncate text-fg/75 flex-1">{f.name}</span>
+                  <span className="mono-font text-[10px] text-fg/40 shrink-0">{formatBytes(f.size)}</span>
+                  <button
+                    type="button"
+                    onClick={() => setFiles(files.filter((_, j) => j !== i))}
+                    aria-label={`Remove ${f.name}`}
+                    className="text-fg/35 hover:text-red-600 transition-colors"
+                  >
+                    <X size={14} />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {fileError && <p className="text-red-600 text-xs mt-2">{fileError}</p>}
+        </div>
 
         {state?.error && (
           <p className="text-red-600 text-sm mb-4 flex items-center gap-2">
@@ -120,8 +266,8 @@ export default function RaiseTicketForm({
           </p>
         )}
 
-        <button type="submit" disabled={pending} className="btn-primary disabled:opacity-50">
-          <Send size={15} /> {pending ? 'Bhej rahe hain…' : 'Submit Ticket'}
+        <button type="submit" disabled={busy} className="btn-primary disabled:opacity-50">
+          <Send size={15} /> {uploading ? 'Files upload ho rahi hain…' : pending ? 'Bhej rahe hain…' : 'Submit Ticket'}
         </button>
       </form>
     </div>

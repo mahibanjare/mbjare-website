@@ -4,10 +4,11 @@ import { useEffect, useMemo, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import {
   Plus, Pencil, Trash2, X, Upload, Search, Check, LogOut, ShieldCheck,
-  Globe, Package, Briefcase, Star, HelpCircle, Users, LifeBuoy, RotateCcw, Building2, Sparkles, type LucideIcon,
+  Globe, Package, Briefcase, Star, HelpCircle, Users, LifeBuoy, RotateCcw, Building2, Sparkles, Paperclip, type LucideIcon,
 } from 'lucide-react'
 import { saveRow, deleteRow, logout, uploadImage, importDefaults } from '@/app/admin/actions'
 import type { Collection, Field } from '@/lib/adminSchema'
+import { formatBytes, type TicketAttachment } from '@/lib/tickets'
 
 type Row = Record<string, unknown> & { id?: string }
 
@@ -229,6 +230,28 @@ function ImageField({ field, initial }: { field: Field; initial: string }) {
   )
 }
 
+function FilesView({ files }: { files: unknown }) {
+  const list = Array.isArray(files) ? (files as TicketAttachment[]) : []
+  if (list.length === 0) return <p className="text-fg/40 text-sm">Koi file nahi.</p>
+  return (
+    <div className="flex flex-wrap gap-2">
+      {list.map((a) => (
+        <a
+          key={a.path}
+          href={a.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="flex items-center gap-2 px-3 py-2 rounded-lg bg-bg border border-fg/15 text-sm hover:border-accent transition-colors max-w-full"
+        >
+          <Paperclip size={13} className="text-fg/40 shrink-0" />
+          <span className="truncate text-fg/75">{a.name}</span>
+          <span className="mono-font text-[10px] text-fg/40 shrink-0">{formatBytes(a.size)}</span>
+        </a>
+      ))}
+    </div>
+  )
+}
+
 export default function AdminDashboard({
   collections,
   data,
@@ -273,6 +296,7 @@ export default function AdminDashboard({
     try {
       payload = { ...(editing?.id ? { id: editing.id } : {}) }
       for (const f of col.fields) {
+        if (f.type === 'files') continue // read-only, keep what's stored
         const val = fromInput(f, String(form.get(f.key) ?? ''))
         if (f.parent) {
           const obj = (payload[f.parent] as Record<string, unknown> | undefined) ?? {}
@@ -540,9 +564,11 @@ export default function AdminDashboard({
             </div>
             <div className="px-6 py-6 grid sm:grid-cols-2 gap-5">
               {col.fields.map((f) => (
-                <label key={f.key} className={`block ${f.type === 'textarea' || f.type === 'lines' || f.type === 'json' || f.type === 'image' ? 'sm:col-span-2' : ''}`}>
+                <label key={f.key} className={`block ${f.type === 'textarea' || f.type === 'lines' || f.type === 'json' || f.type === 'image' || f.type === 'files' ? 'sm:col-span-2' : ''}`}>
                   <span className="mono-font text-[10px] uppercase tracking-[0.2em] text-fg/45 block mb-1.5">{f.label}</span>
-                  {f.type === 'image' ? (
+                  {f.type === 'files' ? (
+                    <FilesView files={getValue(f, editing)} />
+                  ) : f.type === 'image' ? (
                     <ImageField field={f} initial={toInput(f, getValue(f, editing))} />
                   ) : f.type === 'text' || f.type === 'number' ? (
                     <input

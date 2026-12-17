@@ -1,3 +1,5 @@
+import type { TicketAttachment } from '@/lib/tickets'
+
 export interface Service {
   slug: string
   icon: string
@@ -48,6 +50,12 @@ export interface Ticket {
   client_name: string
   subject: string
   category: string
+  /** Bug / feature / content change … (see REQUEST_TYPES) */
+  request_type: string
+  /** Which website / web app / software the ticket is about */
+  project: string
+  links: string[]
+  attachments: TicketAttachment[]
   priority: 'Low' | 'Medium' | 'High'
   description: string
   status: 'Open' | 'In Progress' | 'Resolved'

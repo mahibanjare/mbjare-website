@@ -148,7 +148,11 @@ export default function PortalApp({
             )}
             {tab === 'tickets' && <TicketTable tickets={tickets} />}
             {tab === 'raise' && (
-              <RaiseTicketForm categories={categories} onSuccess={() => setTab('tickets')} />
+              <RaiseTicketForm
+                categories={categories}
+                projects={[...new Set(tickets.map((t) => t.project).filter(Boolean))]}
+                onSuccess={() => setTab('tickets')}
+              />
             )}
           </div>
         </div>

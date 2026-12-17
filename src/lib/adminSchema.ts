@@ -1,6 +1,7 @@
 /** Field definitions for the admin panel forms — plain data, safe to import anywhere. */
 
-export type FieldType = 'text' | 'textarea' | 'lines' | 'json' | 'number' | 'image'
+/** 'files' = read-only list of uploaded attachments (never sent back on save) */
+export type FieldType = 'text' | 'textarea' | 'lines' | 'json' | 'number' | 'image' | 'files'
 
 export interface Field {
   key: string
@@ -145,9 +146,13 @@ export const collections: Collection[] = [
       { key: 'resolution', label: 'Resolution note (resolve karne pe likhein)', type: 'textarea' },
       { key: 'priority', label: 'Priority (Low / Medium / High)', type: 'text' },
       { key: 'client_name', label: 'Client', type: 'text' },
-      { key: 'category', label: 'Category', type: 'text' },
+      { key: 'request_type', label: 'Type (Bug / Feature / Content…)', type: 'text' },
+      { key: 'project', label: 'Project (website / app)', type: 'text' },
+      { key: 'category', label: 'Service', type: 'text' },
       { key: 'subject', label: 'Subject', type: 'text' },
       { key: 'description', label: 'Description', type: 'textarea' },
+      { key: 'links', label: 'Links (client ne diye)', type: 'lines' },
+      { key: 'attachments', label: 'Attachments (client ne upload kiye)', type: 'files' },
     ],
   },
 ]

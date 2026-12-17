@@ -4,7 +4,8 @@ import Link from 'next/link'
 import { ArrowLeft } from 'lucide-react'
 import { isAdmin } from '@/app/admin/actions'
 import { collections } from '@/lib/adminSchema'
-import { sbSelectAdmin, supabaseConfigured } from '@/lib/supabase'
+import { sbSelectAdmin, sbSignedUrls, supabaseConfigured } from '@/lib/supabase'
+import { TICKET_BUCKET, type TicketAttachment } from '@/lib/tickets'
 import LoginForm from '@/components/admin/LoginForm'
 import { googleError } from '@/components/auth/GoogleButton'
 import { adminEmails } from '@/lib/googleAuth'
@@ -75,6 +76,16 @@ export default async function AdminPage({
       >[]
     }),
   )
+
+  // Private ticket files → short-lived download links for the admin view
+  const tickets = data.mbjare_tickets ?? []
+  const urls = await sbSignedUrls(
+    TICKET_BUCKET,
+    tickets.flatMap((t) => ((t.attachments as TicketAttachment[] | null) ?? []).map((a) => a.path)),
+  )
+  for (const t of tickets) {
+    t.attachments = ((t.attachments as TicketAttachment[] | null) ?? []).map((a) => ({ ...a, url: urls[a.path] }))
+  }
 
   return <AdminDashboard collections={collections} data={data} missingDefaults={missingDefaultLabels(data)} />
 }

@@ -174,6 +174,47 @@ export async function sbUploadImage(
   return { url: `${url}/storage/v1/object/public/site-image/${path}` }
 }
 
+/**
+ * One-time upload URL for a private bucket: the browser PUTs the file straight
+ * to Supabase, so big files never pass through (or hit the size limit of) our server.
+ */
+export async function sbCreateUploadUrl(bucket: string, path: string): Promise<string | null> {
+  if (!supabaseConfigured) return null
+  const res = await fetch(`${url}/storage/v1/object/upload/sign/${bucket}/${path}`, {
+    method: 'POST',
+    headers: headers(),
+    body: '{}',
+    cache: 'no-store',
+  })
+  if (!res.ok) return null
+  const data = (await res.json()) as { url?: string }
+  return data.url ? `${url}/storage/v1${data.url}` : null
+}
+
+/** Short-lived download links for files in a private bucket (path → URL). */
+export async function sbSignedUrls(
+  bucket: string,
+  paths: string[],
+  expiresIn = 60 * 60,
+): Promise<Record<string, string>> {
+  if (!supabaseConfigured || paths.length === 0) return {}
+  try {
+    const res = await fetch(`${url}/storage/v1/object/sign/${bucket}`, {
+      method: 'POST',
+      headers: headers(),
+      body: JSON.stringify({ expiresIn, paths }),
+      cache: 'no-store',
+    })
+    if (!res.ok) return {}
+    const rows = (await res.json()) as { path: string; signedURL?: string | null }[]
+    return Object.fromEntries(
+      rows.filter((r) => r.signedURL).map((r) => [r.path, `${url}/storage/v1${r.signedURL}`]),
+    )
+  } catch {
+    return {}
+  }
+}
+
 export async function sbDelete(table: string, id: string): Promise<string | null> {
   if (!supabaseConfigured) return 'Supabase is not configured'
   const res = await fetch(`${url}/rest/v1/${table}?id=eq.${encodeURIComponent(id)}`, {
