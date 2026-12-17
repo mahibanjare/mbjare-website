@@ -4,7 +4,7 @@ import { cookies } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { revalidateTag } from 'next/cache'
 import { after } from 'next/server'
-import { sbUpsert, sbDelete, sbUploadImage, sbSelectAdmin, sbInsertMany, sbSelectWhere, sbInsert } from '@/lib/supabase'
+import { sbUpsert, sbDelete, sbUploadImage, sbSelectAdmin, sbInsertMany, sbSelectWhere, sbInsert, sbFunction } from '@/lib/supabase'
 import type { Client, Ticket, TicketComment } from '@/types/content'
 import { notifyStatusChange, notifyTeamReply, recentTelegramChats } from '@/lib/notify'
 import { tableWhitelist } from '@/lib/adminSchema'
@@ -92,6 +92,18 @@ export async function addAdminComment(
     if (client) await notifyTeamReply(ticket, client, comment)
   })
   return { comment }
+}
+
+/** Send one client their payment reminder on Telegram right now. */
+export async function sendDueReminderNow(clientId: string): Promise<{ error: string } | { sent: true }> {
+  if (!(await isAdmin())) return { error: 'Not authorized' }
+  const res = await sbFunction<{ sent?: boolean; error?: string }>('mbjare-notify', {
+    action: 'due-reminder-now',
+    client_id: clientId,
+  })
+  if (!res) return { error: 'Supabase function se connect nahi ho paya.' }
+  if (res.error) return { error: res.error }
+  return { sent: true }
 }
 
 /** People who recently messaged the alerts bot — to fill a client's Telegram chat id. */

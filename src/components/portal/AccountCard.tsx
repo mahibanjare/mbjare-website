@@ -3,10 +3,20 @@ import type { Client } from '@/types/content'
 
 const inr = (n: number) => `₹${n.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`
 
+/** "2026-12-31" → { label: "31 Dec 2026", days: days left (negative = overdue) } in IST */
+function dueInfo(d?: string | null) {
+  if (!d || !/^\d{4}-\d{2}-\d{2}/.test(d)) return d ? { label: d, days: null } : null
+  const due = Date.parse(`${d.slice(0, 10)}T00:00:00Z`)
+  const today = Date.parse(`${new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10)}T00:00:00Z`)
+  const label = new Date(due).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
+  return { label, days: Math.round((due - today) / 86400_000) }
+}
+
 /** Due payment + how the client gets ticket updates. */
 export default function AccountCard({ client, botUsername }: { client: Client; botUsername?: string }) {
   const due = Number(client.due_amount) || 0
   const telegramOn = Boolean(client.telegram_chat_id)
+  const info = dueInfo(client.due_date)
 
   return (
     <div className="grid lg:grid-cols-3 gap-4 sm:gap-5 mb-6">
@@ -25,7 +35,24 @@ export default function AccountCard({ client, botUsername }: { client: Client; b
             {due > 0 ? (
               <>
                 <div className="display-font text-3xl font-bold text-fg leading-none mb-2">{inr(due)}</div>
-                {client.due_date && <p className="text-sm text-fg/60">Due date: <b className="text-fg">{client.due_date}</b></p>}
+                {info && (
+                  <p className="text-sm text-fg/60 flex flex-wrap items-center gap-2">
+                    Due date: <b className="text-fg">{info.label}</b>
+                    {info.days !== null && (
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${
+                          info.days < 0
+                            ? 'bg-red-500/10 text-red-600'
+                            : info.days <= 3
+                              ? 'bg-gold/15 text-gold'
+                              : 'bg-fg/[0.06] text-fg/60'
+                        }`}
+                      >
+                        {info.days < 0 ? `${-info.days} din overdue` : info.days === 0 ? 'Aaj due' : `${info.days} din baaki`}
+                      </span>
+                    )}
+                  </p>
+                )}
                 {client.due_note && <p className="text-sm text-fg/60 mt-1 whitespace-pre-line">{client.due_note}</p>}
               </>
             ) : (

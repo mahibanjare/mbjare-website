@@ -4,12 +4,13 @@
  * Read-only types (never sent back on save):
  *   'files'  uploaded attachments · 'thread' ticket conversation + reply box · 'info' list of lines
  * 'telegram' = text field with a "find chat id from the bot" helper
+ * 'date' = date picker · 'remind' = "send payment reminder now" button (read-only)
  */
 export type FieldType =
   | 'text' | 'textarea' | 'lines' | 'json' | 'number' | 'image'
-  | 'files' | 'thread' | 'info' | 'telegram'
+  | 'files' | 'thread' | 'info' | 'telegram' | 'date' | 'remind'
 
-export const readOnlyTypes: FieldType[] = ['files', 'thread', 'info']
+export const readOnlyTypes: FieldType[] = ['files', 'thread', 'info', 'remind']
 
 export interface Field {
   key: string
@@ -148,8 +149,15 @@ export const collections: Collection[] = [
         hint: 'client bot ko /start bheje, phir "Bot se ID lao"',
       },
       { key: 'due_amount', label: 'Due payment (₹)', type: 'number', hint: '0 = koi baaki nahi' },
-      { key: 'due_date', label: 'Due date', type: 'text', hint: 'e.g. 31 Dec 2026' },
+      { key: 'due_date', label: 'Due date', type: 'date' },
+      {
+        key: 'due_reminders',
+        label: 'Telegram reminder? (true / false)',
+        type: 'text',
+        hint: 'khali / true = on · false = band',
+      },
       { key: 'due_note', label: 'Payment kis cheez ka hai', type: 'textarea', hint: 'e.g. Website AMC 2027 — UPI: …' },
+      { key: 'remind_now', label: 'Payment reminder', type: 'remind' },
       { key: 'ticket_summary', label: 'Is client ke tickets', type: 'info' },
     ],
   },

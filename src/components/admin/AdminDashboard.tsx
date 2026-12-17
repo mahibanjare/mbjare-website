@@ -7,7 +7,7 @@ import {
   Globe, Package, Briefcase, Star, HelpCircle, Users, LifeBuoy, RotateCcw, Building2, Sparkles, Paperclip, Send, type LucideIcon,
 } from 'lucide-react'
 import {
-  saveRow, deleteRow, logout, uploadImage, importDefaults, addAdminComment, findTelegramChats,
+  saveRow, deleteRow, logout, uploadImage, importDefaults, addAdminComment, findTelegramChats, sendDueReminderNow,
 } from '@/app/admin/actions'
 import { readOnlyTypes, type Collection, type Field } from '@/lib/adminSchema'
 import type { TicketComment } from '@/types/content'
@@ -45,6 +45,7 @@ function toInput(field: Field, value: unknown): string {
   if (value === null || value === undefined) return ''
   if (field.type === 'lines') return Array.isArray(value) ? (value as string[]).join('\n') : ''
   if (field.type === 'json') return JSON.stringify(value, null, 2)
+  if (field.type === 'date') return String(value).slice(0, 10)
   return String(value)
 }
 
@@ -236,14 +237,40 @@ function ImageField({ field, initial }: { field: Field; initial: string }) {
 
 /** Interactive read-only blocks must not sit in a <label> (clicks would jump to its input). */
 function FieldWrap({ type, className, children }: { type: Field['type']; className: string; children: React.ReactNode }) {
-  return ['thread', 'info', 'files', 'telegram'].includes(type) ? (
+  return ['thread', 'info', 'files', 'telegram', 'remind'].includes(type) ? (
     <div className={className}>{children}</div>
   ) : (
     <label className={className}>{children}</label>
   )
 }
 
-const WIDE: Field['type'][] = ['textarea', 'lines', 'json', 'image', 'files', 'thread', 'info', 'telegram']
+const WIDE: Field['type'][] = ['textarea', 'lines', 'json', 'image', 'files', 'thread', 'info', 'telegram', 'remind']
+
+function RemindButton({ clientId }: { clientId: string }) {
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
+  const [pending, start] = useTransition()
+  return (
+    <div>
+      <button
+        type="button"
+        disabled={pending}
+        onClick={() =>
+          start(async () => {
+            const res = await sendDueReminderNow(clientId)
+            setMsg('error' in res ? { ok: false, text: res.error } : { ok: true, text: 'Reminder Telegram par bhej diya ✓' })
+          })
+        }
+        className="btn-ghost !py-2 !px-4 text-xs disabled:opacity-50"
+      >
+        <Send size={13} /> {pending ? 'Bhej rahe…' : 'Abhi reminder bhejo'}
+      </button>
+      <p className="text-fg/40 text-[11px] mt-1.5">
+        Saved amount + due date ke hisaab se. Apne aap bhi jata hai: due date se 3 din pehle, 1 din pehle, usi din, aur overdue hone par 1, 3, 7, 14, 21, 28 din baad (subah 10 baje).
+      </p>
+      {msg && <p className={`text-xs mt-1.5 ${msg.ok ? 'text-green-600' : 'text-red-600'}`}>{msg.text}</p>}
+    </div>
+  )
+}
 
 function InfoView({ lines }: { lines: unknown }) {
   const list = Array.isArray(lines) ? (lines as string[]) : []
@@ -681,6 +708,15 @@ export default function AdminDashboard({
                         }}
                       />
                     ) : null
+                  ) : f.type === 'remind' ? (
+                    editing.id ? <RemindButton clientId={editing.id} /> : <p className="text-fg/40 text-sm">Pehle client save karein.</p>
+                  ) : f.type === 'date' ? (
+                    <input
+                      name={f.key}
+                      type="date"
+                      defaultValue={toInput(f, getValue(f, editing))}
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-bg border border-fg/15 text-fg text-sm focus:outline-none focus:border-accent"
+                    />
                   ) : f.type === 'info' ? (
                     <InfoView lines={getValue(f, editing)} />
                   ) : f.type === 'telegram' ? (
