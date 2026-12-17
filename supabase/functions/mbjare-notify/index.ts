@@ -43,6 +43,30 @@ async function telegram(chatId: string, html: string): Promise<boolean> {
   }
 }
 
+/** Setup check - booleans and counts only, never values. */
+async function status() {
+  const token = Deno.env.get('MBJARE_TELEGRAM_BOT_TOKEN')
+  const admins = (Deno.env.get('MBJARE_TELEGRAM_ADMIN_CHAT_ID') ?? '').split(',').map((s) => s.trim()).filter(Boolean)
+  const out = { token_set: Boolean(token), token_valid: false, bot_username: '', admin_chats: admins.length, admin_chats_reachable: 0 }
+  if (!token) return out
+  const me = await fetch(`https://api.telegram.org/bot${token}/getMe`)
+  if (me.ok) {
+    const d = await me.json()
+    out.token_valid = Boolean(d.ok)
+    out.bot_username = d.result?.username ?? ''
+  } else await me.body?.cancel()
+  for (const id of admins) {
+    const r = await fetch(`https://api.telegram.org/bot${token}/getChat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ chat_id: id }),
+    })
+    await r.body?.cancel()
+    if (r.ok) out.admin_chats_reachable++
+  }
+  return out
+}
+
 const count = (r: boolean[]) => ({ sent: r.filter(Boolean).length, failed: r.filter((x) => !x).length })
 
 Deno.serve(async (req) => {
@@ -56,12 +80,7 @@ Deno.serve(async (req) => {
     return json({ error: 'bad json' }, 400)
   }
 
-  if (body.action === 'status') {
-    return json({
-      telegram: Boolean(Deno.env.get('MBJARE_TELEGRAM_BOT_TOKEN')),
-      admin_chats: (Deno.env.get('MBJARE_TELEGRAM_ADMIN_CHAT_ID') ?? '').split(',').filter((s) => s.trim()).length,
-    })
-  }
+  if (body.action === 'status') return json(await status())
 
   if (body.action === 'bot-info') {
     const token = Deno.env.get('MBJARE_TELEGRAM_BOT_TOKEN')
