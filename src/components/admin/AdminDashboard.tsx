@@ -673,7 +673,7 @@ export default function AdminDashboard({
                         key={editing.id}
                         me="admin"
                         comments={(getValue(f, editing) as TicketComment[] | undefined) ?? []}
-                        hint="Send dabate hi client ko Telegram + email jayega. Ctrl+Enter = send"
+                        hint="Send dabate hi client ko Telegram alert jayega (agar Telegram ID juda hai). Ctrl+Enter = send"
                         onSend={async (body) => {
                           const res = await addAdminComment(editing.id!, body, 'Mbjare Team')
                           if (!('error' in res)) router.refresh()

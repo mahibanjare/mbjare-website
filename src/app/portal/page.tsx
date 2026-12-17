@@ -8,6 +8,7 @@ import { supabaseConfigured } from '@/lib/supabase'
 import ClientLogin from '@/components/portal/ClientLogin'
 import { googleError } from '@/components/auth/GoogleButton'
 import PortalApp from '@/components/portal/PortalApp'
+import { telegramBotUsername } from '@/lib/notify'
 
 export const metadata: Metadata = {
   title: 'Client Portal — Support Tickets',
@@ -77,7 +78,7 @@ export default async function PortalPage({
       client={client}
       tickets={tickets}
       categories={categories}
-      botUsername={process.env.TELEGRAM_BOT_USERNAME?.replace(/^@/, '')}
+      botUsername={client.telegram_chat_id ? undefined : await telegramBotUsername()}
     />
   )
 }

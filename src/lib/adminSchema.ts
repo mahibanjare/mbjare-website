@@ -172,7 +172,7 @@ export const collections: Collection[] = [
       { key: 'description', label: 'Description', type: 'textarea' },
       { key: 'links', label: 'Links (client ne diye)', type: 'lines' },
       { key: 'attachments', label: 'Attachments (client ne upload kiye)', type: 'files' },
-      { key: 'comments', label: 'Baatcheet (client ko Telegram + email jayega)', type: 'thread' },
+      { key: 'comments', label: 'Baatcheet (client ko Telegram alert jayega)', type: 'thread' },
     ],
   },
 ]

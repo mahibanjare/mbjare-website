@@ -1,12 +1,10 @@
 /**
- * Ticket notifications — Telegram (team + client) and email (client).
+ * Ticket notifications — Telegram only (team + client).
  * Server-only. Messages are built here; sending happens in the Supabase Edge
  * Function `mbjare-notify`, which holds the secrets (Supabase → Edge Functions → Secrets):
  *
  *   MBJARE_TELEGRAM_BOT_TOKEN      bot from @BotFather
  *   MBJARE_TELEGRAM_ADMIN_CHAT_ID  Mbjare team chat id(s), comma-separated
- *   MBJARE_RESEND_API_KEY          resend.com API key (mbjare.com verified there)
- *   MBJARE_EMAIL_FROM              e.g. "Mbjare Support <support@mbjare.com>"
  *
  * A channel whose secret is missing is skipped inside the function.
  */
@@ -19,7 +17,6 @@ const ADMIN_URL = `${site.url}/admin`
 
 export interface NotifyClient {
   name: string
-  email?: string | null
   telegram_chat_id?: string | null
 }
 
@@ -35,36 +32,16 @@ interface Outbox {
   team?: string
   client?: NotifyClient
   clientTelegram?: string
-  clientEmail?: { subject: string; html: string }
 }
 
 async function deliver(o: Outbox) {
   const chat = String(o.client?.telegram_chat_id ?? '').trim()
-  const to = String(o.client?.email ?? '').trim()
   await sbFunction('mbjare-notify', {
     action: 'send',
     admin_telegram: o.team ? [o.team] : [],
     telegram: chat && o.clientTelegram ? [{ chat_id: chat, html: o.clientTelegram }] : [],
-    email: to && o.clientEmail ? [{ to, ...o.clientEmail }] : [],
   })
 }
-
-function emailLayout(heading: string, bodyHtml: string, cta = 'Portal kholein') {
-  return `<!doctype html><html><body style="margin:0;background:#f6f3ec;font-family:Arial,Helvetica,sans-serif;color:#1d1b16">
-<div style="max-width:560px;margin:0 auto;padding:28px 18px">
-  <div style="font-weight:700;font-size:18px;color:#0f766e;margin-bottom:18px">Mbjare InfoTech</div>
-  <div style="background:#fffdf8;border:1px solid #e7e1d4;border-radius:14px;padding:24px">
-    <h1 style="font-size:18px;margin:0 0 14px">${heading}</h1>
-    ${bodyHtml}
-    <p style="margin:22px 0 0"><a href="${PORTAL_URL}" style="display:inline-block;background:#0f766e;color:#fffdf8;text-decoration:none;padding:11px 20px;border-radius:999px;font-weight:600;font-size:14px">${cta}</a></p>
-  </div>
-  <p style="font-size:12px;color:#8a8475;margin-top:16px">Yeh email aapke Mbjare client portal ticket ke baare me hai. Jawab dene ke liye portal me ticket kholein.</p>
-</div></body></html>`
-}
-
-const p = (s: string) => `<p style="font-size:14px;line-height:1.6;margin:0 0 10px">${s}</p>`
-const quote = (s: string) =>
-  `<div style="font-size:14px;line-height:1.6;white-space:pre-line;background:#f6f3ec;border-left:3px solid #0f766e;padding:10px 14px;border-radius:8px;margin:0 0 10px">${esc(s)}</div>`
 
 /* ── Events ───────────────────────────────────────────────────────── */
 
@@ -92,14 +69,6 @@ export async function notifyNewTicket(t: Ticket, c: NotifyClient) {
       `<a href="${ADMIN_URL}">Admin me kholein</a>`,
     ].filter((l) => l !== null).join('\n'),
     clientTelegram: `✅ <b>Ticket #${t.ticket_no} mil gaya</b>\n${esc(t.subject)}\n\nMbjare team jald dekhegi. Update yahin milega.\n<a href="${PORTAL_URL}">Portal kholein</a>`,
-    clientEmail: {
-      subject: `Ticket #${t.ticket_no} mil gaya — ${clip(t.subject, 60)}`,
-      html: emailLayout(
-        `Ticket #${t.ticket_no} mil gaya ✅`,
-        p(`Namaste ${esc(c.name)},`) +
-          p(`Aapka ticket <b>${esc(t.subject)}</b> hamari team tak pahunch gaya hai. Status badalne ya jawab aane par aapko yahin update milega.`),
-      ),
-    },
   })
 }
 
@@ -110,19 +79,11 @@ export async function notifyClientComment(t: Pick<Ticket, 'ticket_no' | 'subject
   })
 }
 
-/** Team replied on a ticket → client gets Telegram + email. */
+/** Team replied on a ticket → client gets a Telegram message. */
 export async function notifyTeamReply(t: Pick<Ticket, 'ticket_no' | 'subject'>, c: NotifyClient, reply: TicketComment) {
   await deliver({
     client: c,
     clientTelegram: `💬 <b>Ticket #${t.ticket_no}</b> par Mbjare team ka jawab\n<b>${esc(t.subject)}</b>\n\n${esc(clip(reply.body, 800))}\n\n<a href="${PORTAL_URL}">Portal me reply karein</a>`,
-    clientEmail: {
-      subject: `Ticket #${t.ticket_no} par jawab — ${clip(t.subject, 60)}`,
-      html: emailLayout(
-        `Ticket #${t.ticket_no} par naya jawab`,
-        p(`Namaste ${esc(c.name)},`) + p(`<b>${esc(t.subject)}</b> par Mbjare team ne likha:`) + quote(reply.body),
-        'Portal me reply karein',
-      ),
-    },
   })
 }
 
@@ -132,22 +93,20 @@ const STATUS_LINE: Record<string, string> = {
   Resolved: '✅ Aapka ticket resolve ho gaya hai.',
 }
 
-/** Admin changed the status → client gets Telegram + email. */
+/** Admin changed the status → client gets a Telegram message. */
 export async function notifyStatusChange(t: Ticket, c: NotifyClient) {
   const line = STATUS_LINE[t.status] ?? `Status: ${t.status}`
   const note = t.status === 'Resolved' && t.resolution ? t.resolution : ''
   await deliver({
     client: c,
     clientTelegram: `<b>Ticket #${t.ticket_no}: ${esc(t.status)}</b>\n${esc(t.subject)}\n\n${line}${note ? `\n\n${esc(clip(note, 600))}` : ''}\n\n<a href="${PORTAL_URL}">Portal kholein</a>`,
-    clientEmail: {
-      subject: `Ticket #${t.ticket_no}: ${t.status} — ${clip(t.subject, 60)}`,
-      html: emailLayout(
-        `Ticket #${t.ticket_no}: ${esc(t.status)}`,
-        p(`Namaste ${esc(c.name)},`) + p(`<b>${esc(t.subject)}</b>`) + p(line) + (note ? quote(note) : '') +
-          (t.status === 'Resolved' ? p('Agar problem abhi bhi hai to portal me ticket par reply kar dein.') : ''),
-      ),
-    },
   })
+}
+
+/** Public @username of the alerts bot (for the "Start the bot" link), or undefined. */
+export async function telegramBotUsername(): Promise<string | undefined> {
+  const res = await sbFunction<{ username?: string }>('mbjare-notify', { action: 'bot-info' })
+  return res?.username || undefined
 }
 
 /** Recent chats that messaged the alerts bot — lets admin pick a client's chat id. */

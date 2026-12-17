@@ -1,16 +1,15 @@
-// mbjare-notify - sends mbjare.com ticket alerts (Telegram + email).
+// mbjare-notify - sends mbjare.com ticket alerts on Telegram.
 // Secrets live only here (Supabase -> Edge Functions -> Secrets):
-//   MBJARE_TELEGRAM_BOT_TOKEN, MBJARE_TELEGRAM_ADMIN_CHAT_ID,
-//   MBJARE_RESEND_API_KEY, MBJARE_EMAIL_FROM
+//   MBJARE_TELEGRAM_BOT_TOKEN, MBJARE_TELEGRAM_ADMIN_CHAT_ID
 // Callers must send the project's service-role / secret key (checked against
 // Supabase Auth). Responses carry counts only - never URLs, tokens or bodies.
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts'
 
 type Tg = { chat_id: string; html: string }
-type Mail = { to: string; subject: string; html: string }
 type Body =
-  | { action: 'send'; telegram?: Tg[]; admin_telegram?: string[]; email?: Mail[] }
+  | { action: 'send'; telegram?: Tg[]; admin_telegram?: string[] }
   | { action: 'telegram-chats' }
+  | { action: 'bot-info' }
   | { action: 'status' }
 
 const json = (data: unknown, status = 200) =>
@@ -44,23 +43,6 @@ async function telegram(chatId: string, html: string): Promise<boolean> {
   }
 }
 
-async function email(m: Mail): Promise<boolean> {
-  const key = Deno.env.get('MBJARE_RESEND_API_KEY')
-  const from = Deno.env.get('MBJARE_EMAIL_FROM') || 'Mbjare Support <support@mbjare.com>'
-  if (!key || !m.to) return false
-  try {
-    const res = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ from, to: [m.to], subject: m.subject, html: m.html }),
-    })
-    await res.body?.cancel()
-    return res.ok
-  } catch {
-    return false
-  }
-}
-
 const count = (r: boolean[]) => ({ sent: r.filter(Boolean).length, failed: r.filter((x) => !x).length })
 
 Deno.serve(async (req) => {
@@ -78,8 +60,19 @@ Deno.serve(async (req) => {
     return json({
       telegram: Boolean(Deno.env.get('MBJARE_TELEGRAM_BOT_TOKEN')),
       admin_chats: (Deno.env.get('MBJARE_TELEGRAM_ADMIN_CHAT_ID') ?? '').split(',').filter((s) => s.trim()).length,
-      email: Boolean(Deno.env.get('MBJARE_RESEND_API_KEY')),
     })
+  }
+
+  if (body.action === 'bot-info') {
+    const token = Deno.env.get('MBJARE_TELEGRAM_BOT_TOKEN')
+    if (!token) return json({})
+    const res = await fetch(`https://api.telegram.org/bot${token}/getMe`)
+    if (!res.ok) {
+      await res.body?.cancel()
+      return json({})
+    }
+    const data = await res.json()
+    return json({ username: data.result?.username ?? '' })
   }
 
   if (body.action === 'telegram-chats') {
@@ -111,11 +104,8 @@ Deno.serve(async (req) => {
       ...(body.telegram ?? []).slice(0, 10),
       ...admins.flatMap((id) => (body.admin_telegram ?? []).slice(0, 5).map((html) => ({ chat_id: id, html }))),
     ]
-    const [t, e] = await Promise.all([
-      Promise.all(tg.map((m) => telegram(String(m.chat_id), String(m.html)))),
-      Promise.all((body.email ?? []).slice(0, 5).map(email)),
-    ])
-    return json({ telegram: count(t), email: count(e) })
+    const t = await Promise.all(tg.map((m) => telegram(String(m.chat_id), String(m.html))))
+    return json({ telegram: count(t) })
   }
 
   return json({ error: 'unknown action' }, 400)

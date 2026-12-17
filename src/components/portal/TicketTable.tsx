@@ -206,7 +206,7 @@ export default function TicketTable({ tickets }: { tickets: Ticket[] }) {
                               <TicketThread
                                 me="client"
                                 comments={t.comments ?? []}
-                                hint="Team ko turant alert jata hai. Jawab yahin aur email par milega."
+                                hint="Team ko turant alert jata hai. Jawab yahin aur Telegram par milega."
                                 onSend={async (body) => {
                                   const res = await addClientComment(t.id, body)
                                   if (!('error' in res)) router.refresh()

@@ -42,7 +42,7 @@ export default function AccountCard({ client, botUsername }: { client: Client; b
         </div>
         <ul className="space-y-2 text-sm">
           <li className="flex items-center justify-between gap-3">
-            <span className="text-fg/70">Email</span>
+            <span className="text-fg/70">Portal (yahin)</span>
             <span className="text-green-600 font-medium">On</span>
           </li>
           <li className="flex items-center justify-between gap-3">
